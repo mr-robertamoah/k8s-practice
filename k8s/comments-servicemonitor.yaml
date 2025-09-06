@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: comments-servicemonitor
+  labels:
+    release: kube-prom-stack
+spec:
+  selector:
+    matchLabels:
+      app: comments
+  namespaceSelector:
+    any: true
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 15s

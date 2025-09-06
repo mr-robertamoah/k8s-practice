@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: posts-servicemonitor
+  labels:
+    release: kube-prom-stack
+spec:
+  selector:
+    matchLabels:
+      app: posts
+  namespaceSelector:
+    any: true
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 15s
