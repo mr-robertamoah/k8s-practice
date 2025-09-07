@@ -32,7 +32,7 @@ The application consists of 4 microservices:
 
 ### Option 2: Kubernetes with Kind (Production-like)
 ```bash
-./deploy.sh
+./deploy-complete.sh
 # Add '127.0.0.1 micro.local' to /etc/hosts
 # Access at http://micro.local
 ```
@@ -50,56 +50,40 @@ The application consists of 4 microservices:
 
 ## Quick Start
 
-### 1. Create Kind Cluster with Ingress Support
+### Automated Deployment
 
 ```bash
-# Create cluster with ingress configuration
+# Complete deployment with proper database initialization
+./deploy-complete.sh
+```
+
+### Manual Deployment Steps
+
+```bash
+# 1. Create Kind cluster
 kind create cluster --config kind-config-with-ingress.yaml --name social-app
 
-# Install NGINX Ingress Controller
+# 2. Install NGINX Ingress
 kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
 
-# Wait for ingress controller to be ready
-kubectl wait --namespace ingress-nginx \
-  --for=condition=ready pod \
-  --selector=app.kubernetes.io/component=controller \
-  --timeout=90s
-```
+# 3. Build and load images
+cd services/auth-service && docker build -t auth-service:1.0 . && kind load docker-image auth-service:1.0 --name social-app && cd ../..
+cd services/posts-service && docker build -t posts-service:1.0 . && kind load docker-image posts-service:1.0 --name social-app && cd ../..
+cd services/comments-service && docker build -t comments-service:1.0 . && kind load docker-image comments-service:1.0 --name social-app && cd ../..
+cd services/frontend-service && docker build -t frontend-service:1.0 . && kind load docker-image frontend-service:1.0 --name social-app && cd ../..
 
-### 2. Build Docker Images
+# 4. Deploy PostgreSQL and initialize databases
+kubectl apply -f k8s/postgres-secrets.yaml -f k8s/jwt-secret.yaml -f k8s/postgres-service.yaml -f k8s/postgres-statefulset.yaml -f k8s/posts-configmaps.yaml -f k8s/posts-secrets.yaml
+kubectl wait --for=condition=ready pod postgres-0 --timeout=120s
+kubectl apply -f k8s/postgres-init-job.yaml
+kubectl wait --for=condition=complete job/postgres-init --timeout=60s
 
-```bash
-# Build auth service
-cd services/auth-service
-docker build -t auth-service:0.1 .
-kind load docker-image auth-service:0.1 --name social-app
-
-# Build posts service
-cd ../posts-service
-docker build -t posts-service:0.1 .
-kind load docker-image posts-service:0.1 --name social-app
-
-# Build comments service
-cd ../comments-service
-docker build -t comments-service:0.1 .
-kind load docker-image comments-service:0.1 --name social-app
-
-# Build frontend service
-cd ../frontend-service
-docker build -t frontend-service:0.1 .
-kind load docker-image frontend-service:0.1 --name social-app
-
-cd ../..
-```
-
-### 3. Deploy to Kubernetes
-
-```bash
-# Apply all Kubernetes configurations
-kubectl apply -f k8s/
-
-# Wait for all pods to be ready
-kubectl wait --for=condition=ready pod --all --timeout=300s
+# 5. Deploy application services
+kubectl apply -f k8s/auth-deployment.yaml -f k8s/auth-service.yaml
+kubectl apply -f k8s/posts-deployment.yaml -f k8s/posts-service.yaml
+kubectl apply -f k8s/comments-deployment.yaml -f k8s/comments-service.yaml
+kubectl apply -f k8s/frontend-deployment.yaml -f k8s/frontend-service.yaml
+kubectl apply -f k8s/ingress-static.yaml -f k8s/ingress.yaml
 ```
 
 ### 4. Configure Local Access
@@ -334,10 +318,10 @@ docker-compose down
 ### Kubernetes
 ```bash
 # Delete the Kind cluster
-./cleanup.sh
-
-# Or manually
 kind delete cluster --name social-app
+
+# Clean up Docker images
+docker rmi -f $(docker images | grep -E "(auth-service|posts-service|comments-service|frontend-service)" | awk '{print $3}') 2>/dev/null || true
 ```
 
 ## Production Deployment with Monitoring
@@ -360,6 +344,24 @@ For production deployment with comprehensive monitoring and observability:
 - 🚨 **Alerting**: Production-ready alerts
 
 **See [MONITORING-GUIDE.md](MONITORING-GUIDE.md) for detailed setup and usage.**
+
+## 📊 Presentation
+
+A comprehensive presentation covering the entire project is available:
+
+```bash
+# Open the presentation in your browser
+open presentation.html
+```
+
+The presentation covers:
+- Architecture overview and microservices design
+- Kubernetes components and problem-solving approach
+- Kind cluster inspection and management
+- Local deployment options (Docker Compose vs Kubernetes)
+- Database initialization strategies
+- Full observability implementation
+- Production readiness considerations
 
 ## Next Steps
 
