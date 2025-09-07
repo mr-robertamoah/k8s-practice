@@ -12,6 +12,10 @@ spec:
       labels:
         app: posts
     spec:
+      initContainers:
+      - name: wait-for-postgres
+        image: postgres:15
+        command: ['sh', '-c', 'until pg_isready -h postgres -p 5432; do echo waiting for postgres; sleep 2; done;']
       containers:
       - name: posts
         image: posts-service:0.1

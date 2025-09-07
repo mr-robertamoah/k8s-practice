@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-init
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: postgres-init
+        image: postgres:15
+        env:
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: password
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "Waiting for PostgreSQL to be ready..."
+          until pg_isready -h postgres -p 5432; do
+            echo "PostgreSQL not ready, waiting..."
+            sleep 2
+          done
+          echo "PostgreSQL is ready, creating databases..."
+          psql -h postgres -U postgres -c "CREATE DATABASE authdb;" 2>/dev/null || echo "authdb exists"
+          psql -h postgres -U postgres -c "CREATE DATABASE postsdb;" 2>/dev/null || echo "postsdb exists"
+          psql -h postgres -U postgres -c "CREATE DATABASE commentsdb;" 2>/dev/null || echo "commentsdb exists"
+          echo "Databases created successfully"
