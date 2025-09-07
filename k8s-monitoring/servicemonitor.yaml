@@ -1,0 +1,59 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: microservices-monitor
+  labels:
+    app: microservices
+spec:
+  selector:
+    matchLabels:
+      monitoring: enabled
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 30s
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-metrics
+  labels:
+    app: auth
+    monitoring: enabled
+spec:
+  ports:
+  - port: 80
+    targetPort: 4200
+    name: http
+  selector:
+    app: auth
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: posts-metrics
+  labels:
+    app: posts
+    monitoring: enabled
+spec:
+  ports:
+  - port: 80
+    targetPort: 4000
+    name: http
+  selector:
+    app: posts
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: comments-metrics
+  labels:
+    app: comments
+    monitoring: enabled
+spec:
+  ports:
+  - port: 80
+    targetPort: 4100
+    name: http
+  selector:
+    app: comments

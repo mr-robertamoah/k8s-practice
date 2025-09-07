@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: auth-rs
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: auth
+      version: v1
+    matchExpressions:
+    - key: environment
+      operator: In
+      values: ["prod", "staging"]
+  template:
+    metadata:
+      labels:
+        app: auth
+        version: v1
+        environment: prod
+    spec:
+      containers:
+      - name: auth
+        image: auth-service:0.1
+        ports:
+        - containerPort: 4200
+        env:
+        - name: JWT_SECRET
+          value: "demo-secret"

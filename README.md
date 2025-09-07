@@ -340,6 +340,27 @@ docker-compose down
 kind delete cluster --name social-app
 ```
 
+## Production Deployment with Monitoring
+
+For production deployment with comprehensive monitoring and observability:
+
+```bash
+# Deploy with full monitoring stack (Prometheus, Grafana, ELK, Jaeger)
+./deploy-with-monitoring.sh
+
+# Generate load for testing monitoring
+./generate-load.sh
+```
+
+**Monitoring Stack Includes:**
+- 📊 **Prometheus**: Metrics collection
+- 📈 **Grafana**: Dashboards and visualization
+- 📋 **ELK Stack**: Centralized logging
+- 🔗 **Jaeger**: Distributed tracing
+- 🚨 **Alerting**: Production-ready alerts
+
+**See [MONITORING-GUIDE.md](MONITORING-GUIDE.md) for detailed setup and usage.**
+
 ## Next Steps
 
 - Add user profiles and avatars
@@ -350,4 +371,3 @@ kind delete cluster --name social-app
 - Implement user following system
 - Add search functionality
 - Implement caching with Redis
-- Add monitoring with Prometheus/Grafana

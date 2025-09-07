@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: auth-pod
+  labels:
+    app: auth
+spec:
+  containers:
+  - name: auth
+    image: auth-service:0.1
+    ports:
+    - containerPort: 4200
+    env:
+    - name: DB_HOST
+      value: "postgres"
+    - name: JWT_SECRET
+      value: "demo-secret"

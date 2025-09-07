@@ -1,0 +1,50 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-blue
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: auth
+      version: blue
+  template:
+    metadata:
+      labels:
+        app: auth
+        version: blue
+    spec:
+      containers:
+      - name: auth
+        image: auth-service:0.1
+        ports:
+        - containerPort: 4200
+        env:
+        - name: JWT_SECRET
+          value: "demo-secret"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-green
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: auth
+      version: green
+  template:
+    metadata:
+      labels:
+        app: auth
+        version: green
+    spec:
+      containers:
+      - name: auth
+        image: auth-service:0.2
+        ports:
+        - containerPort: 4200
+        env:
+        - name: JWT_SECRET
+          value: "demo-secret"
