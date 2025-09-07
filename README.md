@@ -345,23 +345,30 @@ For production deployment with comprehensive monitoring and observability:
 
 **See [MONITORING-GUIDE.md](MONITORING-GUIDE.md) for detailed setup and usage.**
 
-## 📊 Presentation
+## 📚 Learning Resources
 
-A comprehensive presentation covering the entire project is available:
+### K8s Learning Guide
+Comprehensive guide using this project to learn Kubernetes concepts:
+```bash
+# Follow the learning guide
+cat K8S-LEARNING-GUIDE.md
+```
 
+### Interactive Presentation
+K8s-focused presentation with navigation:
 ```bash
 # Open the presentation in your browser
 open presentation.html
 ```
 
 The presentation covers:
-- Architecture overview and microservices design
-- Kubernetes components and problem-solving approach
-- Kind cluster inspection and management
-- Local deployment options (Docker Compose vs Kubernetes)
-- Database initialization strategies
-- Full observability implementation
-- Production readiness considerations
+- Why Kubernetes vs Docker Compose
+- Kubernetes architecture and components
+- Pod to Service evolution
+- Storage and persistence patterns
+- Ingress and networking
+- Scaling and deployment strategies
+- Hands-on cluster inspection
 
 ## Next Steps
 

@@ -3,398 +3,862 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>K8s Social Media Microservices</title>
+    <title>Kubernetes Learning with Microservices</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
-        .slide { min-height: 100vh; padding: 40px 0; border-bottom: 2px solid #eee; }
-        h1 { font-size: 2.5em; color: #2c3e50; margin-bottom: 20px; text-align: center; }
-        h2 { font-size: 2em; color: #34495e; margin-bottom: 15px; border-bottom: 3px solid #3498db; padding-bottom: 10px; }
-        h3 { font-size: 1.5em; color: #2980b9; margin: 20px 0 10px; }
-        .architecture { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px; margin: 20px 0; }
-        .service-box { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 10px; text-align: center; }
-        .service-box h4 { margin-bottom: 10px; font-size: 1.2em; }
-        .code-block { background: #2c3e50; color: #ecf0f1; padding: 20px; border-radius: 8px; margin: 15px 0; overflow-x: auto; }
-        .code-block pre { margin: 0; }
-        .highlight { background: #f39c12; color: white; padding: 2px 6px; border-radius: 4px; }
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            line-height: 1.6; 
+            color: #333; 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .presentation-container { 
+            max-width: 1200px; 
+            margin: 0 auto; 
+            background: white;
+            min-height: 100vh;
+            box-shadow: 0 0 20px rgba(0,0,0,0.1);
+        }
+        .slide { 
+            display: none; 
+            padding: 60px 40px 100px; 
+            min-height: calc(100vh - 80px);
+        }
+        .slide.active { display: block; }
+        .slide h1 { 
+            font-size: 2.5em; 
+            color: #2c3e50; 
+            margin-bottom: 30px; 
+            text-align: center;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 15px;
+        }
+        .slide h2 { 
+            font-size: 2em; 
+            color: #34495e; 
+            margin-bottom: 20px; 
+        }
+        .slide h3 { 
+            font-size: 1.5em; 
+            color: #2980b9; 
+            margin: 20px 0 10px; 
+        }
+        .comparison { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 30px; 
+            margin: 20px 0; 
+        }
+        .comparison-box { 
+            padding: 20px; 
+            border-radius: 10px; 
+            text-align: center; 
+        }
+        .docker-compose { 
+            background: linear-gradient(135deg, #ff7b7b 0%, #ff416c 100%); 
+            color: white; 
+        }
+        .kubernetes { 
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); 
+            color: white; 
+        }
+        .architecture-grid { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+            gap: 20px; 
+            margin: 20px 0; 
+        }
+        .component-box { 
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+            color: white; 
+            padding: 20px; 
+            border-radius: 10px; 
+            text-align: center; 
+        }
+        .code-block { 
+            background: #2c3e50; 
+            color: #ecf0f1; 
+            padding: 20px; 
+            border-radius: 8px; 
+            margin: 15px 0; 
+            overflow-x: auto; 
+            font-family: 'Courier New', monospace;
+        }
+        .evolution-steps { 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            margin: 30px 0; 
+        }
+        .evolution-step { 
+            background: #ecf0f1; 
+            padding: 15px; 
+            border-radius: 8px; 
+            text-align: center; 
+            flex: 1; 
+            margin: 0 10px; 
+            position: relative;
+        }
+        .evolution-step::after {
+            content: '→';
+            position: absolute;
+            right: -25px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 1.5em;
+            color: #3498db;
+        }
+        .evolution-step:last-child::after { display: none; }
+        .problem-solution { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 20px; 
+            margin: 20px 0; 
+        }
+        .problem { 
+            background: #e74c3c; 
+            color: white; 
+            padding: 20px; 
+            border-radius: 8px; 
+        }
+        .solution { 
+            background: #27ae60; 
+            color: white; 
+            padding: 20px; 
+            border-radius: 8px; 
+        }
+        .navigation { 
+            position: fixed; 
+            bottom: 0; 
+            left: 0; 
+            right: 0; 
+            background: rgba(44, 62, 80, 0.95); 
+            padding: 15px; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+        }
+        .nav-button { 
+            background: #3498db; 
+            color: white; 
+            border: none; 
+            padding: 10px 20px; 
+            border-radius: 5px; 
+            cursor: pointer; 
+            font-size: 16px;
+        }
+        .nav-button:hover { background: #2980b9; }
+        .nav-button:disabled { 
+            background: #7f8c8d; 
+            cursor: not-allowed; 
+        }
+        .slide-counter { 
+            color: white; 
+            font-weight: bold; 
+        }
+        .highlight { 
+            background: #f39c12; 
+            color: white; 
+            padding: 2px 6px; 
+            border-radius: 4px; 
+        }
         .success { color: #27ae60; font-weight: bold; }
         .warning { color: #e74c3c; font-weight: bold; }
-        .info-box { background: #ecf0f1; border-left: 4px solid #3498db; padding: 15px; margin: 15px 0; }
-        .deployment-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
-        .step { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 8px; padding: 20px; }
-        .step-number { background: #3498db; color: white; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; margin-right: 10px; }
-        .observability { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }
-        .metric-card { background: #2ecc71; color: white; padding: 15px; border-radius: 8px; text-align: center; }
         ul { margin: 15px 0; padding-left: 30px; }
-        li { margin: 5px 0; }
+        li { margin: 8px 0; }
+        .center { text-align: center; }
+        .intro-text { 
+            font-size: 1.2em; 
+            text-align: center; 
+            margin: 30px 0; 
+            color: #7f8c8d; 
+        }
     </style>
 </head>
 <body>
-    <div class="container">
-        <!-- Title Slide -->
-        <div class="slide">
-            <h1>🚀 K8s Social Media Microservices</h1>
-            <div style="text-align: center; margin: 40px 0;">
-                <h3>Complete Kubernetes Deployment with Observability</h3>
-                <p style="font-size: 1.2em; color: #7f8c8d; margin-top: 20px;">
-                    A production-ready microservices application demonstrating<br>
-                    containerization, orchestration, and monitoring best practices
+    <div class="presentation-container">
+        <!-- Slide 1: Title -->
+        <div class="slide active">
+            <h1>🚀 Learning Kubernetes with Microservices</h1>
+            <div class="center">
+                <p class="intro-text">
+                    From Docker Compose to Production-Ready Kubernetes<br>
+                    <strong>A Hands-On Journey</strong>
                 </p>
-            </div>
-            <div class="info-box">
-                <strong>Technologies:</strong> Node.js, React, PostgreSQL, Docker, Kubernetes, Kind, NGINX Ingress, Prometheus
+                <div class="architecture-grid">
+                    <div class="component-box">
+                        <h3>🐳 Docker Compose</h3>
+                        <p>Simple local development</p>
+                    </div>
+                    <div class="component-box">
+                        <h3>☸️ Kubernetes</h3>
+                        <p>Production orchestration</p>
+                    </div>
+                    <div class="component-box">
+                        <h3>🔍 Kind</h3>
+                        <p>Local K8s clusters</p>
+                    </div>
+                    <div class="component-box">
+                        <h3>📊 Observability</h3>
+                        <p>Monitoring & logging</p>
+                    </div>
+                </div>
             </div>
         </div>
 
-        <!-- Architecture Overview -->
+        <!-- Slide 2: Why Kubernetes? -->
         <div class="slide">
-            <h2>🏗️ Architecture Overview</h2>
-            <div class="architecture">
-                <div class="service-box">
-                    <h4>🔐 Auth Service</h4>
-                    <p>Port: 4200</p>
-                    <p>JWT Authentication</p>
-                    <p>User Management</p>
+            <h1>🤔 Why Kubernetes over Docker Compose?</h1>
+            <div class="comparison">
+                <div class="comparison-box docker-compose">
+                    <h3>🐳 Docker Compose</h3>
+                    <ul style="text-align: left;">
+                        <li>Single machine deployment</li>
+                        <li>Simple YAML configuration</li>
+                        <li>Great for development</li>
+                        <li>Limited scaling options</li>
+                        <li>No self-healing</li>
+                        <li>No rolling updates</li>
+                    </ul>
                 </div>
-                <div class="service-box">
-                    <h4>📝 Posts Service</h4>
-                    <p>Port: 4000</p>
-                    <p>CRUD Operations</p>
-                    <p>User Association</p>
-                </div>
-                <div class="service-box">
-                    <h4>💬 Comments Service</h4>
-                    <p>Port: 4100</p>
-                    <p>Post Comments</p>
-                    <p>User Validation</p>
-                </div>
-                <div class="service-box">
-                    <h4>🌐 Frontend Service</h4>
-                    <p>Port: 3000</p>
-                    <p>React SPA</p>
-                    <p>Tailwind CSS</p>
+                <div class="comparison-box kubernetes">
+                    <h3>☸️ Kubernetes</h3>
+                    <ul style="text-align: left;">
+                        <li>Multi-machine clusters</li>
+                        <li>Complex but powerful</li>
+                        <li>Production-ready</li>
+                        <li>Automatic scaling</li>
+                        <li>Self-healing pods</li>
+                        <li>Zero-downtime deployments</li>
+                    </ul>
                 </div>
             </div>
-            <div class="info-box">
-                <strong>Database:</strong> PostgreSQL with separate databases (authdb, postsdb, commentsdb)<br>
-                <strong>Ingress:</strong> NGINX with path-based routing and static file handling
+            <div class="problem-solution">
+                <div class="problem">
+                    <h3>🚨 Docker Compose Problems</h3>
+                    <p>What happens when a container crashes? When you need to scale to 100 instances? When you need zero-downtime updates?</p>
+                </div>
+                <div class="solution">
+                    <h3>✅ Kubernetes Solutions</h3>
+                    <p>Automatic restart, horizontal scaling, rolling updates, service discovery, load balancing, and much more!</p>
+                </div>
             </div>
         </div>
 
-        <!-- Kubernetes Components -->
+        <!-- Slide 3: Kubernetes Architecture -->
         <div class="slide">
-            <h2>☸️ Kubernetes Components</h2>
-            <h3>Pod to Service Architecture</h3>
+            <h1>🏗️ Kubernetes Architecture</h1>
+            <h2>Control Plane vs Worker Nodes</h2>
+            <div class="comparison">
+                <div class="comparison-box kubernetes">
+                    <h3>🧠 Control Plane</h3>
+                    <ul style="text-align: left;">
+                        <li><strong>API Server:</strong> Entry point for all operations</li>
+                        <li><strong>etcd:</strong> Cluster state database</li>
+                        <li><strong>Scheduler:</strong> Decides pod placement</li>
+                        <li><strong>Controller Manager:</strong> Maintains desired state</li>
+                    </ul>
+                </div>
+                <div class="comparison-box docker-compose">
+                    <h3>💪 Worker Nodes</h3>
+                    <ul style="text-align: left;">
+                        <li><strong>kubelet:</strong> Node agent</li>
+                        <li><strong>kube-proxy:</strong> Network proxy</li>
+                        <li><strong>Container Runtime:</strong> Runs containers</li>
+                        <li><strong>Pods:</strong> Your applications</li>
+                    </ul>
+                </div>
+            </div>
             <div class="code-block">
-<pre>
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│     Ingress     │───▶│    Services      │───▶│      Pods       │
-│   (micro.local) │    │  (ClusterIP)     │    │  (Containers)   │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-        │                       │                       │
-        ├─ /api/auth ──────────▶├─ auth:80 ────────────▶├─ auth-pod:4200
-        ├─ /api/posts ─────────▶├─ posts:80 ───────────▶├─ posts-pod:4000
-        ├─ /api/comments ──────▶├─ comments:80 ────────▶├─ comments-pod:4100
-        └─ / ──────────────────▶└─ frontend:80 ────────▶└─ frontend-pod:80
-</pre>
-            </div>
-            
-            <h3>Problems Solved by Each Component</h3>
-            <ul>
-                <li><strong>Pods:</strong> Encapsulate containers with shared network/storage</li>
-                <li><strong>Services:</strong> Provide stable network endpoints and load balancing</li>
-                <li><strong>Ingress:</strong> External access with SSL termination and path routing</li>
-                <li><strong>ConfigMaps/Secrets:</strong> Secure configuration management</li>
-                <li><strong>StatefulSets:</strong> Persistent storage for PostgreSQL</li>
-                <li><strong>Jobs:</strong> Database initialization tasks</li>
-            </ul>
-        </div>
-
-        <!-- Kind Cluster Inspection -->
-        <div class="slide">
-            <h2>🔍 Kind Cluster Inspection</h2>
-            <h3>Cluster Components</h3>
-            <div class="code-block">
-<pre>
-# View cluster info
-kubectl cluster-info --context kind-social-app
-
-# Inspect nodes
+<pre># Inspect your Kind cluster
 kubectl get nodes -o wide
+kubectl get pods -n kube-system -o wide
 
-# Check system pods
-kubectl get pods -n kube-system
-
-# View ingress controller
-kubectl get pods -n ingress-nginx
-</pre>
-            </div>
-
-            <h3>Application Resources</h3>
-            <div class="code-block">
-<pre>
-# All application resources
-kubectl get all
-
-# Detailed pod information
-kubectl describe pods
-
-# Service endpoints
-kubectl get endpoints
-
-# Ingress configuration
-kubectl get ingress -o yaml
-</pre>
+# See control plane components
+kubectl get pods -n kube-system | grep control-plane</pre>
             </div>
         </div>
 
-        <!-- Local Deployment Options -->
+        <!-- Slide 4: Container to Pod Evolution -->
         <div class="slide">
-            <h2>🚀 Deployment Options</h2>
+            <h1>📦 From Containers to Pods</h1>
+            <div class="evolution-steps">
+                <div class="evolution-step">
+                    <h3>🐳 Container</h3>
+                    <p>Isolated process</p>
+                </div>
+                <div class="evolution-step">
+                    <h3>📦 Pod</h3>
+                    <p>1+ containers<br>Shared network & storage</p>
+                </div>
+                <div class="evolution-step">
+                    <h3>🔄 ReplicaSet</h3>
+                    <p>Multiple identical pods</p>
+                </div>
+                <div class="evolution-step">
+                    <h3>🚀 Deployment</h3>
+                    <p>Manages updates</p>
+                </div>
+            </div>
             
-            <div class="deployment-steps">
-                <div class="step">
-                    <h3><span class="step-number">1</span>Docker Compose</h3>
-                    <div class="code-block">
-<pre>
-# Quick local development
-./dev-setup.sh
-
-# Or manually
-docker-compose up --build -d
-
-# Access at http://localhost:80
-</pre>
-                    </div>
-                    <p><span class="success">✅ Fast development</span><br>
-                    <span class="warning">❌ Not production-like</span></p>
+            <div class="problem-solution">
+                <div class="problem">
+                    <h3>🚨 Container Problems</h3>
+                    <ul>
+                        <li>Containers run in isolation</li>
+                        <li>No shared storage or network</li>
+                        <li>Manual lifecycle management</li>
+                    </ul>
                 </div>
-
-                <div class="step">
-                    <h3><span class="step-number">2</span>Kubernetes with Kind</h3>
-                    <div class="code-block">
-<pre>
-# Production-like deployment
-./deploy-complete.sh
-
-# Add to /etc/hosts:
-# 127.0.0.1 micro.local
-
-# Access at http://micro.local
-</pre>
-                    </div>
-                    <p><span class="success">✅ Production-like</span><br>
-                    <span class="success">✅ Full K8s features</span></p>
+                <div class="solution">
+                    <h3>✅ Pod Solutions</h3>
+                    <ul>
+                        <li>Containers share localhost network</li>
+                        <li>Shared volumes between containers</li>
+                        <li>Atomic unit of deployment</li>
+                    </ul>
                 </div>
             </div>
 
-            <h3>Deployment Process</h3>
-            <ol>
-                <li>Create Kind cluster with ingress support</li>
-                <li>Install NGINX Ingress Controller</li>
-                <li>Build and load Docker images</li>
-                <li>Deploy PostgreSQL with proper initialization</li>
-                <li>Deploy application services with init containers</li>
-                <li>Configure ingress for routing</li>
-            </ol>
+            <div class="code-block">
+<pre># Create a simple pod
+kubectl run auth-pod --image=auth-service:1.0 --port=4200
+
+# See pod details
+kubectl describe pod auth-pod
+kubectl logs auth-pod</pre>
+            </div>
         </div>
 
-        <!-- Database Initialization -->
+        <!-- Slide 5: Pod Management Evolution -->
         <div class="slide">
-            <h2>🗄️ Database Initialization Strategy</h2>
-            <h3>Problem: Service Dependencies</h3>
-            <div class="info-box">
-                Services were failing because they tried to connect to databases that didn't exist yet.
+            <h1>🔄 Pod Management Evolution</h1>
+            <h2>Why Not Just Pods?</h2>
+            <div class="problem-solution">
+                <div class="problem">
+                    <h3>🚨 Bare Pod Problems</h3>
+                    <ul>
+                        <li>No automatic restart if deleted</li>
+                        <li>No scaling capabilities</li>
+                        <li>No rolling updates</li>
+                        <li>Manual management required</li>
+                    </ul>
+                </div>
+                <div class="solution">
+                    <h3>✅ Controller Solutions</h3>
+                    <ul>
+                        <li><strong>ReplicaSet:</strong> Ensures desired number of pods</li>
+                        <li><strong>Deployment:</strong> Manages ReplicaSets + updates</li>
+                        <li><strong>StatefulSet:</strong> For stateful applications</li>
+                        <li><strong>DaemonSet:</strong> One pod per node</li>
+                    </ul>
+                </div>
             </div>
 
-            <h3>Solution: Kubernetes Job + Init Containers</h3>
             <div class="code-block">
-<pre>
-# 1. PostgreSQL Init Job
-apiVersion: batch/v1
-kind: Job
+<pre># Demonstrate self-healing
+kubectl get pods
+kubectl delete pod &lt;pod-name&gt;
+kubectl get pods  # New pod automatically created!
+
+# Scale deployment
+kubectl scale deployment auth --replicas=5
+kubectl get pods -l app=auth</pre>
+            </div>
+        </div>
+
+        <!-- Slide 6: Service Discovery -->
+        <div class="slide">
+            <h1>🌐 Service Discovery & Networking</h1>
+            <div class="problem-solution">
+                <div class="problem">
+                    <h3>🚨 Pod IP Problems</h3>
+                    <ul>
+                        <li>Pods get random IP addresses</li>
+                        <li>IPs change when pods restart</li>
+                        <li>How do services find each other?</li>
+                        <li>Load balancing needed</li>
+                    </ul>
+                </div>
+                <div class="solution">
+                    <h3>✅ Service Solutions</h3>
+                    <ul>
+                        <li><strong>ClusterIP:</strong> Stable internal IP</li>
+                        <li><strong>NodePort:</strong> External access via node</li>
+                        <li><strong>LoadBalancer:</strong> Cloud load balancer</li>
+                        <li><strong>DNS:</strong> Service discovery by name</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="architecture-grid">
+                <div class="component-box">
+                    <h4>ClusterIP</h4>
+                    <p>Internal communication</p>
+                </div>
+                <div class="component-box">
+                    <h4>NodePort</h4>
+                    <p>External access</p>
+                </div>
+                <div class="component-box">
+                    <h4>LoadBalancer</h4>
+                    <p>Cloud integration</p>
+                </div>
+                <div class="component-box">
+                    <h4>DNS</h4>
+                    <p>Service discovery</p>
+                </div>
+            </div>
+
+            <div class="code-block">
+<pre># Test service discovery
+kubectl exec -it &lt;pod-name&gt; -- nslookup postgres
+kubectl exec -it &lt;pod-name&gt; -- wget -qO- http://auth/health</pre>
+            </div>
+        </div>
+
+        <!-- Slide 7: Storage & Persistence -->
+        <div class="slide">
+            <h1>💾 Storage & Persistence</h1>
+            <div class="problem-solution">
+                <div class="problem">
+                    <h3>🚨 Container Storage Problems</h3>
+                    <ul>
+                        <li>Containers are ephemeral</li>
+                        <li>Data lost when container restarts</li>
+                        <li>No shared storage between pods</li>
+                        <li>Database data disappears!</li>
+                    </ul>
+                </div>
+                <div class="solution">
+                    <h3>✅ Kubernetes Storage Solutions</h3>
+                    <ul>
+                        <li><strong>Volumes:</strong> Pod-level storage</li>
+                        <li><strong>PersistentVolumes:</strong> Cluster-level storage</li>
+                        <li><strong>PersistentVolumeClaims:</strong> Storage requests</li>
+                        <li><strong>StatefulSets:</strong> Ordered, persistent pods</li>
+                    </ul>
+                </div>
+            </div>
+
+            <h3>StatefulSet vs Deployment</h3>
+            <div class="comparison">
+                <div class="comparison-box docker-compose">
+                    <h4>Deployment</h4>
+                    <ul style="text-align: left;">
+                        <li>Stateless applications</li>
+                        <li>Random pod names</li>
+                        <li>No persistent storage</li>
+                        <li>Parallel scaling</li>
+                    </ul>
+                </div>
+                <div class="comparison-box kubernetes">
+                    <h4>StatefulSet</h4>
+                    <ul style="text-align: left;">
+                        <li>Stateful applications</li>
+                        <li>Ordered pod names (postgres-0, postgres-1)</li>
+                        <li>Persistent storage per pod</li>
+                        <li>Sequential scaling</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="code-block">
+<pre># Check persistent storage
+kubectl get pv
+kubectl get pvc
+kubectl describe pvc postgres-data-postgres-0</pre>
+            </div>
+        </div>
+
+        <!-- Slide 8: Ingress & External Access -->
+        <div class="slide">
+            <h1>🌍 Ingress & External Access</h1>
+            <div class="problem-solution">
+                <div class="problem">
+                    <h3>🚨 External Access Problems</h3>
+                    <ul>
+                        <li>Services are internal by default</li>
+                        <li>NodePort exposes random ports</li>
+                        <li>No SSL termination</li>
+                        <li>No path-based routing</li>
+                    </ul>
+                </div>
+                <div class="solution">
+                    <h3>✅ Ingress Solutions</h3>
+                    <ul>
+                        <li><strong>Ingress Controller:</strong> NGINX, Traefik, etc.</li>
+                        <li><strong>Path-based routing:</strong> /api/auth → auth service</li>
+                        <li><strong>SSL termination:</strong> HTTPS support</li>
+                        <li><strong>Load balancing:</strong> Multiple backends</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="code-block">
+<pre># Our ingress setup
+# /api/auth/* → auth service
+# /api/posts/* → posts service  
+# /api/comments/* → comments service
+# /* → frontend service
+
+# Check ingress
+kubectl get ingress
+kubectl describe ingress micro-ingress</pre>
+            </div>
+
+            <h3>Routing Architecture</h3>
+            <div class="center">
+                <div class="code-block">
+<pre>Internet → Ingress Controller → Services → Pods
+   ↓              ↓                ↓         ↓
+micro.local → NGINX Ingress → auth:80 → auth-pod:4200</pre>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 9: Scaling Strategies -->
+        <div class="slide">
+            <h1>📈 Scaling Strategies</h1>
+            <div class="comparison">
+                <div class="comparison-box docker-compose">
+                    <h3>Manual Scaling</h3>
+                    <ul style="text-align: left;">
+                        <li>kubectl scale deployment</li>
+                        <li>Fixed number of replicas</li>
+                        <li>No automatic response to load</li>
+                        <li>Human intervention required</li>
+                    </ul>
+                </div>
+                <div class="comparison-box kubernetes">
+                    <h3>Horizontal Pod Autoscaler</h3>
+                    <ul style="text-align: left;">
+                        <li>Automatic scaling based on metrics</li>
+                        <li>CPU, memory, custom metrics</li>
+                        <li>Min/max replica limits</li>
+                        <li>Responds to traffic patterns</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="code-block">
+<pre># Manual scaling
+kubectl scale deployment auth --replicas=5
+
+# Automatic scaling with HPA
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
 metadata:
-  name: postgres-init
+  name: auth-hpa
 spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: auth
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70</pre>
+            </div>
+        </div>
+
+        <!-- Slide 10: Deployment Strategies -->
+        <div class="slide">
+            <h1>🚀 Deployment Strategies</h1>
+            <div class="architecture-grid">
+                <div class="component-box">
+                    <h4>Rolling Update</h4>
+                    <p>Gradual replacement<br>Zero downtime</p>
+                </div>
+                <div class="component-box">
+                    <h4>Blue/Green</h4>
+                    <p>Two environments<br>Instant switch</p>
+                </div>
+                <div class="component-box">
+                    <h4>Canary</h4>
+                    <p>Gradual traffic shift<br>Risk mitigation</p>
+                </div>
+                <div class="component-box">
+                    <h4>Rollback</h4>
+                    <p>Return to previous<br>Quick recovery</p>
+                </div>
+            </div>
+
+            <div class="problem-solution">
+                <div class="problem">
+                    <h3>🚨 Docker Compose Updates</h3>
+                    <ul>
+                        <li>docker-compose down (downtime!)</li>
+                        <li>docker-compose up (hope it works!)</li>
+                        <li>Manual rollback if issues</li>
+                        <li>All-or-nothing deployment</li>
+                    </ul>
+                </div>
+                <div class="solution">
+                    <h3>✅ Kubernetes Updates</h3>
+                    <ul>
+                        <li>Rolling updates with zero downtime</li>
+                        <li>Automatic rollback on failure</li>
+                        <li>Health checks during deployment</li>
+                        <li>Gradual traffic shifting</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="code-block">
+<pre># Rolling update
+kubectl set image deployment/auth auth=auth-service:2.0
+kubectl rollout status deployment/auth
+
+# Rollback if needed
+kubectl rollout undo deployment/auth</pre>
+            </div>
+        </div>
+
+        <!-- Slide 11: Hands-on Cluster Inspection -->
+        <div class="slide">
+            <h1>🔍 Hands-on: Cluster Inspection</h1>
+            <h2>Essential kubectl Commands</h2>
+            
+            <h3>Cluster Overview</h3>
+            <div class="code-block">
+<pre># Cluster information
+kubectl cluster-info
+kubectl get nodes -o wide
+kubectl get namespaces
+
+# All resources
+kubectl get all
+kubectl get all --all-namespaces</pre>
+            </div>
+
+            <h3>Pod Investigation</h3>
+            <div class="code-block">
+<pre># Pod details
+kubectl get pods -o wide
+kubectl describe pod &lt;pod-name&gt;
+kubectl logs &lt;pod-name&gt; -f
+
+# Execute commands in pods
+kubectl exec -it &lt;pod-name&gt; -- bash
+kubectl exec &lt;pod-name&gt; -- env</pre>
+            </div>
+
+            <h3>Service Discovery</h3>
+            <div class="code-block">
+<pre># Services and endpoints
+kubectl get svc
+kubectl get endpoints
+kubectl describe svc &lt;service-name&gt;
+
+# Test connectivity
+kubectl run test --image=busybox --rm -it -- sh</pre>
+            </div>
+        </div>
+
+        <!-- Slide 12: Docker Compose vs K8s Comparison -->
+        <div class="slide">
+            <h1>⚖️ Docker Compose vs Kubernetes</h1>
+            <h2>Same Application, Different Approaches</h2>
+            
+            <div class="comparison">
+                <div class="comparison-box docker-compose">
+                    <h3>🐳 Docker Compose Approach</h3>
+                    <div class="code-block" style="background: #2c3e50; text-align: left;">
+<pre>version: '3.8'
+services:
+  auth:
+    build: ./services/auth-service
+    ports:
+      - "4200:4200"
+    environment:
+      - DB_HOST=postgres
+  
+  postgres:
+    image: postgres:15
+    environment:
+      - POSTGRES_PASSWORD=postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data</pre>
+                    </div>
+                </div>
+                <div class="comparison-box kubernetes">
+                    <h3>☸️ Kubernetes Approach</h3>
+                    <div class="code-block" style="background: #2c3e50; text-align: left;">
+<pre>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: auth
   template:
     spec:
       containers:
-      - name: postgres-init
-        image: postgres:15
-        command:
-        - /bin/bash
-        - -c
-        - |
-          until pg_isready -h postgres -p 5432; do sleep 2; done
-          psql -h postgres -U postgres -c "CREATE DATABASE authdb;"
-          psql -h postgres -U postgres -c "CREATE DATABASE postsdb;"
-          psql -h postgres -U postgres -c "CREATE DATABASE commentsdb;"
-</pre>
+      - name: auth
+        image: auth-service:1.0
+        ports:
+        - containerPort: 4200</pre>
+                    </div>
+                </div>
             </div>
 
-            <h3>Init Containers in Services</h3>
-            <div class="code-block">
-<pre>
-initContainers:
-- name: wait-for-postgres
-  image: postgres:15
-  command: ['sh', '-c', 'until pg_isready -h postgres -p 5432; do sleep 2; done;']
-</pre>
-            </div>
+            <h3>Key Differences</h3>
+            <ul>
+                <li><strong>Complexity:</strong> Docker Compose is simpler, K8s is more powerful</li>
+                <li><strong>Scaling:</strong> Compose scales containers, K8s scales pods across nodes</li>
+                <li><strong>Networking:</strong> Compose uses bridge networks, K8s uses Services</li>
+                <li><strong>Storage:</strong> Compose uses volumes, K8s uses PVs/PVCs</li>
+                <li><strong>Updates:</strong> Compose stops/starts, K8s does rolling updates</li>
+            </ul>
         </div>
 
-        <!-- Observability -->
+        <!-- Slide 13: Production Readiness -->
         <div class="slide">
-            <h2>📊 Full Observability</h2>
+            <h1>🏭 Production Readiness</h1>
+            <h2>What Kubernetes Adds for Production</h2>
             
-            <div class="observability">
-                <div class="metric-card">
-                    <h4>📈 Metrics</h4>
-                    <p>Prometheus</p>
-                    <p>Custom metrics</p>
+            <div class="architecture-grid">
+                <div class="component-box">
+                    <h4>🔄 Self-Healing</h4>
+                    <p>Automatic pod restart<br>Node failure recovery</p>
                 </div>
-                <div class="metric-card">
-                    <h4>📋 Logging</h4>
-                    <p>Structured logs</p>
-                    <p>Winston logger</p>
+                <div class="component-box">
+                    <h4>📊 Monitoring</h4>
+                    <p>Health checks<br>Metrics collection</p>
                 </div>
-                <div class="metric-card">
-                    <h4>🔗 Tracing</h4>
-                    <p>Request tracing</p>
-                    <p>Correlation IDs</p>
+                <div class="component-box">
+                    <h4>🔒 Security</h4>
+                    <p>RBAC, Network Policies<br>Secret management</p>
                 </div>
-                <div class="metric-card">
-                    <h4>🚨 Health Checks</h4>
-                    <p>Readiness probes</p>
-                    <p>Liveness probes</p>
+                <div class="component-box">
+                    <h4>📈 Observability</h4>
+                    <p>Logging, Tracing<br>Performance monitoring</p>
                 </div>
             </div>
 
-            <h3>Monitoring Endpoints</h3>
-            <div class="code-block">
-<pre>
-# Health checks
-curl http://micro.local/api/auth/health
-curl http://micro.local/api/posts/health
-curl http://micro.local/api/comments/health
-
-# Prometheus metrics
-curl http://micro.local/api/auth/metrics
-curl http://micro.local/api/posts/metrics
-curl http://micro.local/api/comments/metrics
-</pre>
-            </div>
-
-            <h3>Kubernetes Observability</h3>
-            <div class="code-block">
-<pre>
-# Pod logs
-kubectl logs -f deployment/auth
-
-# Resource usage
-kubectl top pods
-kubectl top nodes
-
-# Events
-kubectl get events --sort-by=.metadata.creationTimestamp
-</pre>
-            </div>
+            <h3>Production Checklist</h3>
+            <ul>
+                <li><span class="success">✅</span> Resource limits and requests</li>
+                <li><span class="success">✅</span> Health checks (readiness/liveness probes)</li>
+                <li><span class="success">✅</span> Horizontal Pod Autoscaling</li>
+                <li><span class="success">✅</span> Persistent storage for databases</li>
+                <li><span class="success">✅</span> Ingress with SSL termination</li>
+                <li><span class="success">✅</span> Monitoring and alerting</li>
+                <li><span class="success">✅</span> Backup and disaster recovery</li>
+                <li><span class="success">✅</span> Security policies and RBAC</li>
+            </ul>
         </div>
 
-        <!-- Testing & Validation -->
+        <!-- Slide 14: Conclusion -->
         <div class="slide">
-            <h2>🧪 Testing & Validation</h2>
+            <h1>🎯 Key Takeaways</h1>
             
-            <h3>Application Testing</h3>
-            <div class="code-block">
-<pre>
-# Complete workflow test
-TOKEN=$(curl -s -X POST http://micro.local/api/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"test","email":"test@example.com","password":"test123"}' \
-  | jq -r '.token')
-
-curl -s -X POST http://micro.local/api/posts \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"title":"Test Post","body":"Testing the application"}'
-
-curl -s -X POST http://micro.local/api/comments \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"text":"Great post!","postId":1}'
-</pre>
-            </div>
-
-            <h3>Infrastructure Validation</h3>
-            <ul>
-                <li><span class="success">✅</span> All pods running and ready</li>
-                <li><span class="success">✅</span> Services accessible via ClusterIP</li>
-                <li><span class="success">✅</span> Ingress routing correctly</li>
-                <li><span class="success">✅</span> Database connectivity working</li>
-                <li><span class="success">✅</span> Static files served properly</li>
-                <li><span class="success">✅</span> Frontend React app rendering</li>
-            </ul>
-        </div>
-
-        <!-- Key Learnings -->
-        <div class="slide">
-            <h2>🎯 Key Learnings & Best Practices</h2>
-            
-            <h3>Deployment Challenges Solved</h3>
-            <ul>
-                <li><strong>Database Dependencies:</strong> Used Jobs + Init Containers</li>
-                <li><strong>Static File Routing:</strong> Separate ingress for static assets</li>
-                <li><strong>Service Discovery:</strong> Kubernetes DNS for inter-service communication</li>
-                <li><strong>Configuration Management:</strong> ConfigMaps and Secrets</li>
-                <li><strong>Frontend SPA Routing:</strong> Custom nginx configuration</li>
-            </ul>
-
-            <h3>Production Readiness Features</h3>
-            <ul>
-                <li>Health checks and readiness probes</li>
-                <li>Structured logging with correlation IDs</li>
-                <li>Prometheus metrics collection</li>
-                <li>Proper secret management</li>
-                <li>Resource limits and requests</li>
-                <li>Multi-replica deployments for HA</li>
-            </ul>
-
-            <h3>Next Steps for Production</h3>
-            <ul>
-                <li>Add Horizontal Pod Autoscaler (HPA)</li>
-                <li>Implement persistent volumes for PostgreSQL</li>
-                <li>Add SSL/TLS certificates</li>
-                <li>Set up monitoring dashboards (Grafana)</li>
-                <li>Implement backup strategies</li>
-                <li>Add network policies for security</li>
-            </ul>
-        </div>
-
-        <!-- Conclusion -->
-        <div class="slide">
-            <h1>🎉 Conclusion</h1>
-            <div style="text-align: center; margin: 40px 0;">
-                <h3>Successfully Demonstrated</h3>
-                <div class="info-box" style="text-align: left; margin: 30px 0;">
-                    <ul>
-                        <li>✅ Microservices architecture with proper separation of concerns</li>
-                        <li>✅ Containerization with Docker best practices</li>
-                        <li>✅ Kubernetes orchestration with Kind</li>
-                        <li>✅ Service mesh communication patterns</li>
-                        <li>✅ Database initialization and dependency management</li>
-                        <li>✅ Ingress configuration for external access</li>
-                        <li>✅ Full observability stack</li>
-                        <li>✅ Production-ready deployment strategies</li>
+            <h2>When to Use What?</h2>
+            <div class="comparison">
+                <div class="comparison-box docker-compose">
+                    <h3>🐳 Use Docker Compose For:</h3>
+                    <ul style="text-align: left;">
+                        <li>Local development</li>
+                        <li>Simple applications</li>
+                        <li>Single machine deployments</li>
+                        <li>Quick prototyping</li>
+                        <li>Learning containerization</li>
                     </ul>
                 </div>
-                <p style="font-size: 1.3em; color: #2c3e50; margin-top: 30px;">
-                    <strong>The application is now running at:</strong><br>
+                <div class="comparison-box kubernetes">
+                    <h3>☸️ Use Kubernetes For:</h3>
+                    <ul style="text-align: left;">
+                        <li>Production deployments</li>
+                        <li>Multi-service applications</li>
+                        <li>High availability requirements</li>
+                        <li>Auto-scaling needs</li>
+                        <li>Enterprise environments</li>
+                    </ul>
+                </div>
+            </div>
+
+            <h2>Learning Path</h2>
+            <div class="evolution-steps">
+                <div class="evolution-step">
+                    <h4>1. Containers</h4>
+                    <p>Docker basics</p>
+                </div>
+                <div class="evolution-step">
+                    <h4>2. Compose</h4>
+                    <p>Multi-container apps</p>
+                </div>
+                <div class="evolution-step">
+                    <h4>3. Kubernetes</h4>
+                    <p>Orchestration</p>
+                </div>
+                <div class="evolution-step">
+                    <h4>4. Production</h4>
+                    <p>Monitoring & scaling</p>
+                </div>
+            </div>
+
+            <div class="center">
+                <h3>🚀 You're now ready to deploy production-grade applications with Kubernetes!</h3>
+                <p class="intro-text">
+                    Continue exploring with our hands-on microservices project<br>
                     <span class="highlight">http://micro.local</span>
                 </p>
             </div>
         </div>
     </div>
+
+    <div class="navigation">
+        <button class="nav-button" id="prevBtn" onclick="changeSlide(-1)">← Previous</button>
+        <span class="slide-counter">
+            <span id="currentSlide">1</span> / <span id="totalSlides">14</span>
+        </span>
+        <button class="nav-button" id="nextBtn" onclick="changeSlide(1)">Next →</button>
+    </div>
+
+    <script>
+        let currentSlideIndex = 0;
+        const slides = document.querySelectorAll('.slide');
+        const totalSlides = slides.length;
+        
+        document.getElementById('totalSlides').textContent = totalSlides;
+
+        function showSlide(index) {
+            slides.forEach(slide => slide.classList.remove('active'));
+            slides[index].classList.add('active');
+            
+            document.getElementById('currentSlide').textContent = index + 1;
+            document.getElementById('prevBtn').disabled = index === 0;
+            document.getElementById('nextBtn').disabled = index === totalSlides - 1;
+        }
+
+        function changeSlide(direction) {
+            const newIndex = currentSlideIndex + direction;
+            if (newIndex >= 0 && newIndex < totalSlides) {
+                currentSlideIndex = newIndex;
+                showSlide(currentSlideIndex);
+            }
+        }
+
+        // Keyboard navigation
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'ArrowLeft') {
+                changeSlide(-1);
+            } else if (event.key === 'ArrowRight') {
+                changeSlide(1);
+            }
+        });
+
+        // Initialize
+        showSlide(0);
+    </script>
 </body>
 </html>
