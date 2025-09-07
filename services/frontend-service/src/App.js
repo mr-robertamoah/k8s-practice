@@ -22,12 +22,13 @@ function App() {
         if (data.valid) {
           setUser(data.user);
           loadPosts();
-          loadComments();
         } else {
           localStorage.removeItem('token');
         }
       })
       .catch(() => localStorage.removeItem('token'));
+    } else {
+      loadPosts();
     }
   }, [token]);
 
@@ -38,9 +39,9 @@ function App() {
       .catch(console.error);
   };
 
-  const loadComments = (postId = null) => {
-    const url = postId ? `/api/comments?postId=${postId}` : '/api/comments';
-    fetch(url)
+  const loadComments = (postId) => {
+    if (!postId) return;
+    fetch(`/api/comments?postId=${postId}`)
       .then(r => r.json())
       .then(setComments)
       .catch(console.error);
@@ -66,7 +67,6 @@ function App() {
         localStorage.setItem('token', data.token);
         setUser(data.user);
         loadPosts();
-        loadComments();
       } else {
         alert(data.error);
       }
