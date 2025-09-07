@@ -3,9 +3,68 @@ const { Pool } = require('pg');
 const bodyParser = require('body-parser');
 const cors = require('cors');
 const client = require('prom-client');
+const winston = require('winston');
+const { v4: uuidv4 } = require('uuid');
 const app = express();
 app.use(bodyParser.json());
 app.use(cors());
+
+// Enhanced metrics
+const httpRequestsTotal = new client.Counter({
+  name: 'http_requests_total',
+  help: 'Total HTTP requests',
+  labelNames: ['method', 'route', 'status']
+});
+
+const httpRequestDuration = new client.Histogram({
+  name: 'http_request_duration_seconds',
+  help: 'HTTP request duration in seconds',
+  labelNames: ['method', 'route']
+});
+
+// Winston logger
+const logger = winston.createLogger({
+  level: 'info',
+  format: winston.format.combine(
+    winston.format.timestamp(),
+    winston.format.json()
+  ),
+  transports: [
+    new winston.transports.Console()
+  ]
+});
+
+// Request logging middleware
+app.use((req, res, next) => {
+  const start = Date.now();
+  const traceId = req.headers['x-trace-id'] || uuidv4();
+  req.traceId = traceId;
+  res.setHeader('x-trace-id', traceId);
+  
+  logger.info('Request started', {
+    method: req.method,
+    url: req.url,
+    traceId,
+    service: 'comments'
+  });
+  
+  res.on('finish', () => {
+    const duration = (Date.now() - start) / 1000;
+    httpRequestsTotal.inc({ method: req.method, route: req.route?.path || req.url, status: res.statusCode });
+    httpRequestDuration.observe({ method: req.method, route: req.route?.path || req.url }, duration);
+    
+    logger.info('Request completed', {
+      method: req.method,
+      url: req.url,
+      status: res.statusCode,
+      duration,
+      traceId,
+      service: 'comments'
+    });
+  });
+  
+  next();
+});
 
 const pool = new Pool({
   host: process.env.DB_HOST || 'postgres',
@@ -45,6 +104,23 @@ const verifyToken = (req, res, next) => {
   }
 };
 
+app.get('/', async (req, res) => {
+  try {
+    const postId = req.query.postId;
+    if (!postId) {
+      return res.status(400).json({ error: 'postId is required' });
+    }
+    
+    const { rows } = await pool.query(
+      'SELECT * FROM comments WHERE post_id = $1 ORDER BY id DESC',
+      [postId]
+    );
+    res.json(rows);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to fetch comments' });
+  }
+});
+
 app.get('/comments', async (req, res) => {
   try {
     const postId = req.query.postId;
@@ -60,6 +136,24 @@ app.get('/comments', async (req, res) => {
     res.json(rows);
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch comments' });
+  }
+});
+
+app.post('/', verifyToken, async (req, res) => {
+  try {
+    const { text, postId } = req.body;
+    
+    if (!text || !postId) {
+      return res.status(400).json({ error: 'Text and postId are required' });
+    }
+    
+    const { rows } = await pool.query(
+      'INSERT INTO comments (text, post_id, user_id, username) VALUES ($1, $2, $3, $4) RETURNING *',
+      [text, postId, req.user.userId, req.user.username]
+    );
+    res.json(rows[0]);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to create comment' });
   }
 });
 
@@ -105,6 +199,9 @@ app.get('/metrics', async (_,res)=>{
 });
 
 // health check
-app.get('/health', (_,res) => res.send('OK'));
+app.get('/health', (req, res) => {
+  logger.info('Health check', { traceId: req.traceId, service: 'comments' });
+  res.json({ status: 'healthy', service: 'comments', timestamp: new Date().toISOString() });
+});
 
 app.listen(4100, ()=> console.log("Comments service on 4100"));

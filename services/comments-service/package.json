@@ -8,6 +8,8 @@
     "prom-client": "^14.0.1",
     "pg": "^8.10.0",
     "cors": "^2.8.5",
-    "jsonwebtoken": "^9.0.0"
+    "jsonwebtoken": "^9.0.0",
+    "winston": "^3.8.2",
+    "uuid": "^9.0.0"
   }
 }
