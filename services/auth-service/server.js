@@ -139,8 +139,10 @@ app.post('/register', async (req, res) => {
     res.json({ token, user: rows[0] });
   } catch (error) {
     if (error.code === '23505') {
+      // return status 400 for duplicate username/email
       res.status(400).json({ error: 'Username or email already exists' });
     } else {
+      // return status 500 for other errors
       res.status(500).json({ error: 'Registration failed' });
     }
   }

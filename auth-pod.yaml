@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: null
+  labels:
+    run: auth-pod
+  name: auth-pod
+spec:
+  containers:
+  - image: auth-service:1.0
+    name: auth-pod
+    ports:
+    - containerPort: 4200
+    env:
+    - name: DB_HOST
+      value: "postgres"
+    - name: DB_PASSWORD
+      value: "postgres"
+    - name: JWT_SECRET
+      value: "your-secret-key"
+    resources: {}
+  dnsPolicy: ClusterFirst
+  restartPolicy: Always
+status: {}

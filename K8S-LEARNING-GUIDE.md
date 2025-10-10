@@ -1,5 +1,7 @@
 # Kubernetes Learning Guide with Social Media Microservices
 
+> **💡 Tip:** When viewing this guide in a markdown renderer that supports JavaScript, all code blocks will have copy buttons for easy command execution.
+
 This guide uses our social media microservices project to demonstrate Kubernetes concepts progressively, from basic architecture to advanced deployment patterns.
 
 ## Table of Contents
@@ -23,6 +25,7 @@ This guide uses our social media microservices project to demonstrate Kubernetes
 
 **Setup our Kind cluster to explore:**
 ```bash
+# Create Kind cluster with ingress support
 kind create cluster --config kind-config-with-ingress.yaml --name social-app
 ```
 
@@ -166,11 +169,45 @@ docker exec -it social-app-worker ctr -n k8s.io containers list
 
 **Solution:** Pod = smallest deployable unit containing one or more containers
 
-**Demonstrate with auth service:**
+**IMPORTANT: Build and load auth-service image first:**
 
 ```bash
-# Create a simple pod
-kubectl run auth-pod --image=auth-service:0.1 --port=4200 --dry-run=client -o yaml > auth-pod.yaml
+# Build the auth service image
+cd services/auth-service
+docker build -t auth-service:1.0 .
+
+# Load image into Kind cluster (required for Kind)
+kind load docker-image auth-service:1.0 --name social-app
+
+# Verify image is available in cluster
+docker exec -it social-app-control-plane crictl images | grep auth-service
+```
+
+**Deploy PostgreSQL first (auth-service dependency):**
+
+```bash
+# Ensure you are in the root directory
+cd ../..
+
+# Deploy PostgreSQL components first
+kubectl apply -f k8s/postgres-secrets.yaml
+kubectl apply -f k8s/jwt-secret.yaml
+kubectl apply -f k8s/postgres-service.yaml 
+kubectl apply -f k8s/postgres-statefulset.yaml
+
+# Wait for PostgreSQL to be ready
+kubectl wait --for=condition=ready pod postgres-0 --timeout=120s
+
+# Initialize database
+kubectl apply -f k8s/postgres-init-job.yaml
+kubectl wait --for=condition=complete job/postgres-init --timeout=60s
+```
+
+**Now demonstrate with auth service:**
+
+```bash
+# Create a simple pod manifest
+kubectl run auth-pod --image=auth-service:1.0 --port=4200 --dry-run=client -o yaml > auth-pod.yaml
 ```
 
 **auth-pod.yaml:**
@@ -182,23 +219,78 @@ metadata:
 spec:
   containers:
   - name: auth
-    image: auth-service:0.1
+    image: auth-service:1.0
     ports:
     - containerPort: 4200
     env:
     - name: DB_HOST
       value: "postgres"
+    - name: DB_PASSWORD
+      value: "postgres"
+    - name: JWT_SECRET
+      value: "your-secret-key"
 ```
 
 ```bash
-# Apply and examine
+# Apply and examine the pod
 kubectl apply -f auth-pod.yaml
 kubectl get pods
 kubectl describe pod auth-pod
 kubectl logs auth-pod
+
+# Check if image exists in cluster nodes
+kubectl get pods auth-pod -o jsonpath='{.spec.containers[0].image}'
+docker exec -it social-app-control-plane crictl images | grep auth-service
 ```
 
-### 2.3 Pod Limitations
+### 2.3 Accessing Auth Service Pod with curl
+
+**Direct pod access using port-forward:**
+
+```bash
+# Port forward to access pod directly
+kubectl port-forward auth-pod 4200:4200 &
+
+# Test health endpoint
+curl http://localhost:4200/health
+
+# Register a new user
+curl -X POST http://localhost:4200/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "testuser",
+    "email": "test@example.com",
+    "password": "password123"
+  }'
+
+# Login user
+curl -X POST http://localhost:4200/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "testuser",
+    "password": "password123"
+  }'
+
+# Verify token (replace TOKEN with actual token from login)
+curl -H "Authorization: Bearer TOKEN" http://localhost:4200/verify
+
+# Stop port forwarding
+kill %1
+```
+
+**Access pod using kubectl exec:**
+
+```bash
+# Execute curl from within the pod
+kubectl exec -it auth-pod -- wget http://localhost:4200/health
+
+# Test from another pod in the cluster
+kubectl run test-pod --image=curlimages/curl --rm -it -- sh
+# Inside test-pod:
+curl http://auth-pod:4200/health  # Won't work - no service
+```
+
+### 2.4 Pod Limitations
 
 **Problems with bare pods:**
 - No automatic restart if deleted
@@ -305,18 +397,65 @@ spec:
 ```
 
 ```bash
+# Apply ReplicaSet
 kubectl apply -f auth-rs.yaml
 kubectl get rs
 kubectl describe rs auth-rs
+
+# Verify pods are created
+kubectl get pods -l app=auth,version=v1
 ```
 
 **Demonstrate self-healing:**
 ```bash
+# Delete a pod and watch it get recreated
 kubectl delete pod <pod-name>
-kubectl get pods  # New pod created automatically
+kubectl get pods -l app=auth,version=v1  # New pod created automatically
 ```
 
-### 3.3 Deployment (Recommended)
+### 3.3 ReplicaSet Updates (The Problem)
+
+**Problem:** ReplicaSets don't handle updates gracefully
+
+**Demonstrate the update challenge:**
+
+```bash
+# Try to update ReplicaSet image directly
+kubectl patch rs auth-rs -p '{"spec":{"template":{"spec":{"containers":[{"name":"auth","image":"auth-service:2.0"}]}}}}'
+
+# Check what happened
+kubectl get rs auth-rs -o yaml | grep image
+kubectl get pods -l app=auth,version=v1 -o jsonpath='{.items[*].spec.containers[0].image}'
+```
+
+**Notice:** ReplicaSet spec updated but existing pods still run old image!
+
+**Manual update process for ReplicaSet:**
+```bash
+# Build and load new image version
+cd services/auth-service
+# Make a small change (add console.log or comment)
+docker build -t auth-service:2.0 .
+kind load docker-image auth-service:2.0 --name social-app
+
+# Update ReplicaSet template
+kubectl patch rs auth-rs -p '{"spec":{"template":{"spec":{"containers":[{"name":"auth","image":"auth-service:2.0"}]}}}}'
+
+# Manually delete pods to force recreation with new image
+kubectl delete pods -l app=auth,version=v1
+
+# Verify new pods use updated image
+kubectl get pods -l app=auth,version=v1 -o jsonpath='{.items[*].spec.containers[0].image}'
+```
+
+**Problems with ReplicaSet updates:**
+- No rolling update strategy
+- Manual pod deletion required
+- All pods restart simultaneously (downtime)
+- No rollback mechanism
+- No update history
+
+### 3.4 Deployment (Recommended)
 
 **Problem:** ReplicaSets don't handle updates well
 
@@ -471,21 +610,209 @@ kubectl exec -it postgres-0 -- psql -U postgres -l  # testdb still exists!
 ### 5.3 StatefulSet vs Deployment
 
 **Problem:** Some applications need:
-- Stable network identities
-- Ordered deployment/scaling
-- Persistent storage per instance
+- **Stable network identities** (postgres-0, postgres-1, not random names)
+- **Ordered deployment/scaling** (postgres-0 must start before postgres-1)
+- **Persistent storage per instance** (each database instance needs its own data)
 
-**Compare:**
+**Why StatefulSet for PostgreSQL:**
+
+1. **Stable Network Identity:**
 ```bash
-kubectl get pods  # Deployment pods: auth-xxx-yyy (random)
-kubectl get pods  # StatefulSet pods: postgres-0, postgres-1 (ordered)
+# StatefulSet pods have predictable names
+kubectl get pods  # postgres-0, postgres-1, postgres-2 (not random suffixes)
+
+# Each pod gets a stable DNS name
+kubectl exec -it postgres-0 -- nslookup postgres-0.postgres.default.svc.cluster.local
 ```
 
-**Demonstrate ordered startup:**
+2. **Ordered Operations:**
 ```bash
+# Scale up StatefulSet and watch ordered creation
 kubectl scale statefulset postgres --replicas=3
-kubectl get pods -w  # Watch ordered creation: postgres-0, then postgres-1, then postgres-2
+kubectl get pods -w  # postgres-0 first, then postgres-1, then postgres-2
+
+# Scale down - reverse order termination
+kubectl scale statefulset postgres --replicas=1
+kubectl get pods -w  # postgres-2 terminates first, then postgres-1
 ```
+
+3. **Individual Persistent Storage:**
+```bash
+# Each StatefulSet pod gets its own PVC
+kubectl get pvc
+# Shows: postgres-data-postgres-0, postgres-data-postgres-1, etc.
+
+# Compare with Deployment - all pods would share same PVC or have no persistence
+```
+
+### 5.4 Headless Services - Why PostgreSQL Needs One
+
+**Problem:** Regular services load-balance traffic, but databases need direct pod access
+
+**Regular Service (ClusterIP):**
+```yaml
+# Regular service - load balances between pods
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-lb
+spec:
+  type: ClusterIP
+  ports:
+  - port: 5432
+  selector:
+    app: postgres
+  # Has clusterIP - load balances traffic
+```
+
+**Headless Service (clusterIP: None):**
+```yaml
+# Headless service - no load balancing, direct pod access
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  clusterIP: None  # This makes it headless
+  ports:
+  - port: 5432
+  selector:
+    app: postgres
+```
+
+**Why headless for databases:**
+
+```bash
+# With headless service, you get individual pod DNS records
+kubectl exec -it postgres-0 -- nslookup postgres.default.svc.cluster.local
+
+# Returns individual pod IPs, not a single load-balanced IP
+# postgres-0.postgres.default.svc.cluster.local -> 10.244.1.5
+# postgres-1.postgres.default.svc.cluster.local -> 10.244.2.3
+
+# Applications can connect to specific database instances
+kubectl exec -it auth-pod -- nslookup postgres-0.postgres.default.svc.cluster.local
+```
+
+**Use cases for headless services:**
+- Database clusters (PostgreSQL, MySQL)
+- Message queues (Kafka, RabbitMQ)
+- Distributed systems needing peer discovery
+
+### 5.5 Volume Types and Claims
+
+**Different volume types solve different problems:**
+
+#### 1. EmptyDir - Temporary Storage
+```yaml
+# Shared temporary storage between containers in same pod
+volumes:
+- name: temp-storage
+  emptyDir: {}
+# Lost when pod is deleted
+```
+
+#### 2. HostPath - Node Storage
+```yaml
+# Mount directory from node filesystem
+volumes:
+- name: host-storage
+  hostPath:
+    path: /data
+    type: Directory
+# Tied to specific node, not portable
+```
+
+#### 3. PersistentVolume - Cluster Storage
+```yaml
+# Cluster-wide storage resource
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: postgres-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: standard
+  hostPath:
+    path: /data/postgres
+```
+
+#### 4. PersistentVolumeClaim - Storage Request
+```yaml
+# Request for storage by a pod
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: standard
+```
+
+### 5.6 VolumeClaimTemplate - Why StatefulSets Use It
+
+**Problem:** Each StatefulSet pod needs its own unique persistent storage
+
+**Regular Deployment approach (shared storage):**
+```yaml
+# All pods share the same PVC - BAD for databases
+spec:
+  template:
+    spec:
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: shared-data  # All pods use same PVC
+```
+
+**StatefulSet approach (individual storage):**
+```yaml
+# Each pod gets its own PVC automatically
+spec:
+  volumeClaimTemplates:  # Template creates PVC per pod
+  - metadata:
+      name: postgres-data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 1Gi
+```
+
+**Demonstrate the difference:**
+
+```bash
+# Check our StatefulSet's volume claim template
+kubectl get statefulset postgres -o yaml | grep -A 10 volumeClaimTemplates
+
+# See individual PVCs created
+kubectl get pvc
+# postgres-data-postgres-0  # Unique PVC for pod 0
+# postgres-data-postgres-1  # Unique PVC for pod 1
+
+# Scale up and watch new PVCs get created
+kubectl scale statefulset postgres --replicas=2
+kubectl get pvc -w  # New PVC postgres-data-postgres-1 created
+
+# Each pod mounts its own PVC
+kubectl describe pod postgres-0 | grep -A 5 Volumes
+kubectl describe pod postgres-1 | grep -A 5 Volumes
+```
+
+**Benefits of volumeClaimTemplates:**
+- **Automatic PVC creation** per pod
+- **Stable storage** survives pod restarts
+- **Independent data** per database instance
+- **Scaling** creates new PVCs automatically
+- **Ordered provisioning** matches pod creation order
 
 ---
 
@@ -495,34 +822,236 @@ kubectl get pods -w  # Watch ordered creation: postgres-0, then postgres-1, then
 
 **Problem:** Services are internal - how do external users access applications?
 
-### 6.2 Ingress Controller
+**Service types limitations:**
+- **ClusterIP**: Only internal cluster access
+- **NodePort**: Exposes random high ports (30000-32767)
+- **LoadBalancer**: Requires cloud provider, expensive for many services
 
-**Install NGINX Ingress:**
+**Without Ingress - Multiple NodePort services:**
 ```bash
+# Each service needs its own NodePort
+kubectl expose deployment auth --type=NodePort --port=80 --target-port=4200
+kubectl expose deployment posts --type=NodePort --port=80 --target-port=4000
+kubectl expose deployment comments --type=NodePort --port=80 --target-port=4100
+
+# Results in multiple random ports
+kubectl get svc
+# auth        NodePort   10.96.1.1    <none>        80:31234/TCP
+# posts       NodePort   10.96.1.2    <none>        80:31567/TCP  
+# comments    NodePort   10.96.1.3    <none>        80:31890/TCP
+
+# Users must remember multiple ports:
+# http://localhost:31234/health
+# http://localhost:31567/posts
+# http://localhost:31890/comments
+```
+
+### 6.2 Ingress Controller - The Traffic Manager
+
+**Solution:** Ingress Controller acts as a reverse proxy/load balancer
+
+**Install NGINX Ingress Controller:**
+```bash
+# Install NGINX Ingress Controller for Kind
 kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
-kubectl get pods -n ingress-nginx
+
+# Wait for controller to be ready
+kubectl wait --namespace ingress-nginx \
+  --for=condition=ready pod \
+  --selector=app.kubernetes.io/component=controller \
+  --timeout=90s
 ```
 
 **Examine ingress controller components:**
 ```bash
+# Controller deployment
+kubectl get deployment -n ingress-nginx ingress-nginx-controller
 kubectl describe deployment -n ingress-nginx ingress-nginx-controller
+
+# Controller service (exposes ports 80 and 443)
 kubectl get svc -n ingress-nginx
+# ingress-nginx-controller   NodePort   10.96.1.100   <none>   80:30080/TCP,443:30443/TCP
+
+# Controller pods
+kubectl get pods -n ingress-nginx
+kubectl logs -n ingress-nginx deployment/ingress-nginx-controller
 ```
 
-### 6.3 Ingress Resource
+**How Ingress Controller works:**
+1. **Watches** for Ingress resources in cluster
+2. **Configures** NGINX based on Ingress rules
+3. **Routes** traffic based on hostnames and paths
+4. **Terminates** SSL/TLS if configured
+5. **Load balances** to backend services
 
-**Apply our ingress:**
+### 6.3 Ingress Resource - The Routing Rules
+
+**Ingress Resource defines routing rules:**
+
+```yaml
+# k8s/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: micro-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+  - host: micro.local
+    http:
+      paths:
+      - path: /api/auth
+        pathType: Prefix
+        backend:
+          service:
+            name: auth
+            port:
+              number: 80
+      - path: /api/posts  
+        pathType: Prefix
+        backend:
+          service:
+            name: posts
+            port:
+              number: 80
+      - path: /api/comments
+        pathType: Prefix
+        backend:
+          service:
+            name: comments
+            port:
+              number: 80
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: frontend
+            port:
+              number: 80
+```
+
+**Apply and examine ingress:**
 ```bash
+# Apply ingress rules
 kubectl apply -f k8s/ingress.yaml
+
+# Check ingress status
 kubectl get ingress
 kubectl describe ingress micro-ingress
+
+# See how NGINX config was updated
+kubectl exec -n ingress-nginx deployment/ingress-nginx-controller -- cat /etc/nginx/nginx.conf | grep -A 10 micro.local
 ```
 
-**Test routing:**
+### 6.4 Path-based vs Host-based Routing
+
+**Path-based routing (what we use):**
+```yaml
+# Single domain, different paths
+- host: micro.local
+  http:
+    paths:
+    - path: /api/auth      # -> auth service
+    - path: /api/posts     # -> posts service  
+    - path: /api/comments  # -> comments service
+    - path: /             # -> frontend service
+```
+
+**Host-based routing (alternative):**
+```yaml
+# Different subdomains
+- host: auth.micro.local     # -> auth service
+- host: posts.micro.local    # -> posts service
+- host: comments.micro.local # -> comments service
+- host: micro.local          # -> frontend service
+```
+
+### 6.5 Ingress Annotations - Advanced Features
+
+**Common NGINX Ingress annotations:**
+
+```yaml
+metadata:
+  annotations:
+    # Rewrite URL paths
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    
+    # Enable CORS
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    
+    # Rate limiting
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    
+    # SSL redirect
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    
+    # Custom timeouts
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    
+    # Load balancing method
+    nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"
+```
+
+### 6.6 Test Ingress Routing
+
+**Configure local DNS:**
 ```bash
-# Add to /etc/hosts: 127.0.0.1 micro.local
+# Add to /etc/hosts (Linux/Mac) or C:\Windows\System32\drivers\etc\hosts (Windows)
+echo "127.0.0.1 micro.local" | sudo tee -a /etc/hosts
+```
+
+**Test different routes:**
+```bash
+# Frontend (React app)
+curl -H "Host: micro.local" http://localhost/
+
+# Auth service
+curl -H "Host: micro.local" http://localhost/api/auth/health
+
+# Posts service  
+curl -H "Host: micro.local" http://localhost/api/posts
+
+# Comments service
+curl -H "Host: micro.local" http://localhost/api/comments?postId=1
+
+# Or use the domain directly (after /etc/hosts update)
 curl http://micro.local/api/auth/health
 curl http://micro.local/api/posts
+```
+
+### 6.7 Ingress vs Service Types Comparison
+
+| Method | Pros | Cons | Use Case |
+|--------|------|------|----------|
+| **ClusterIP** | Simple, secure | Internal only | Internal services |
+| **NodePort** | Direct access | Random ports, not scalable | Development, testing |
+| **LoadBalancer** | Cloud integration | Expensive, one per service | Production single services |
+| **Ingress** | Single entry point, SSL, routing | Requires controller | Production multi-service apps |
+
+### 6.8 Troubleshooting Ingress
+
+**Common issues and debugging:**
+
+```bash
+# Check ingress controller is running
+kubectl get pods -n ingress-nginx
+
+# Check ingress resource
+kubectl describe ingress micro-ingress
+
+# Check service endpoints
+kubectl get endpoints auth posts comments frontend
+
+# Check ingress controller logs
+kubectl logs -n ingress-nginx deployment/ingress-nginx-controller
+
+# Test internal service connectivity
+kubectl run test-pod --image=curlimages/curl --rm -it -- sh
+# Inside pod: curl http://auth/health
+
+# Check NGINX configuration
+kubectl exec -n ingress-nginx deployment/ingress-nginx-controller -- nginx -T
 ```
 
 ---
@@ -592,34 +1121,88 @@ while true; do wget -q -O- http://auth/health; done
 
 **Problem:** Need to update applications without downtime
 
-**Update auth service:**
+**Rolling Update Strategy Configuration:**
+```yaml
+# auth-deployment-rolling.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth
+spec:
+  replicas: 4
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1    # Max pods that can be unavailable
+      maxSurge: 1         # Max extra pods during update
+  selector:
+    matchLabels:
+      app: auth
+  template:
+    metadata:
+      labels:
+        app: auth
+    spec:
+      containers:
+      - name: auth
+        image: auth-service:1.0
+        ports:
+        - containerPort: 4200
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 4200
+          initialDelaySeconds: 5
+          periodSeconds: 5
+```
+
+**Perform rolling update:**
 ```bash
 # Build new version
 cd services/auth-service
 # Make a small change to server.js (add console.log)
-docker build -t auth-service:0.2 .
-kind load docker-image auth-service:0.2 --name social-app
+docker build -t auth-service:2.0 .
+kind load docker-image auth-service:2.0 --name social-app
 
 # Rolling update
-kubectl set image deployment/auth auth=auth-service:0.2
+kubectl set image deployment/auth auth=auth-service:2.0
 kubectl rollout status deployment/auth
+
+# Watch the rolling update process
+kubectl get pods -l app=auth -w
+# You'll see: old pods terminating, new pods starting, gradual replacement
+
+# Check rollout history
 kubectl rollout history deployment/auth
 ```
 
-**Watch rolling update:**
+**Test zero-downtime during update:**
 ```bash
-kubectl get pods -l app=auth -w
+# In one terminal, continuously test the service
+while true; do curl -s http://micro.local/api/auth/health && echo " - $(date)"; sleep 1; done
+
+# In another terminal, perform the update
+kubectl set image deployment/auth auth=auth-service:2.0
+# Notice no failed requests during the update
 ```
 
 ### 8.2 Blue/Green Deployment
 
+**Problem:** Rolling updates still have risk - what if new version has issues?
+
+**Solution:** Blue/Green deployment - two identical environments, instant switch
+
 **Create blue/green setup:**
+
 ```yaml
 # auth-blue.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: auth-blue
+  labels:
+    app: auth
+    version: blue
 spec:
   replicas: 3
   selector:
@@ -634,7 +1217,12 @@ spec:
     spec:
       containers:
       - name: auth
-        image: auth-service:0.1
+        image: auth-service:1.0
+        ports:
+        - containerPort: 4200
+        env:
+        - name: VERSION
+          value: "blue-1.0"
 ```
 
 ```yaml
@@ -643,6 +1231,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: auth-green
+  labels:
+    app: auth
+    version: green
 spec:
   replicas: 3
   selector:
@@ -657,22 +1248,138 @@ spec:
     spec:
       containers:
       - name: auth
-        image: auth-service:0.2
+        image: auth-service:2.0
+        ports:
+        - containerPort: 4200
+        env:
+        - name: VERSION
+          value: "green-2.0"
 ```
 
-**Switch traffic:**
+**Blue/Green deployment process:**
+
 ```bash
-# Service points to blue initially
-kubectl patch service auth -p '{"spec":{"selector":{"version":"green"}}}'
+# 1. Deploy blue version (current production)
+kubectl apply -f auth-blue.yaml
+kubectl get pods -l version=blue
+
+# 2. Update service to point to blue
+kubectl patch service auth -p '{"spec":{"selector":{"app":"auth","version":"blue"}}}'
+
+# 3. Deploy green version (new version)
+kubectl apply -f auth-green.yaml
+kubectl get pods -l version=green
+
+# 4. Test green version directly (without switching traffic)
+kubectl port-forward deployment/auth-green 8080:4200 &
+curl http://localhost:8080/health
+# Verify green version works correctly
+
+# 5. Switch traffic to green (instant switch)
+kubectl patch service auth -p '{"spec":{"selector":{"app":"auth","version":"green"}}}'
+
+# 6. Monitor for issues
+curl http://micro.local/api/auth/health
+
+# 7. If issues, instant rollback to blue
+kubectl patch service auth -p '{"spec":{"selector":{"app":"auth","version":"blue"}}}'
+
+# 8. If successful, clean up blue deployment
+kubectl delete deployment auth-blue
 ```
 
-### 8.3 Rollbacks
+**Advantages of Blue/Green:**
+- Instant rollback capability
+- Full testing of new version before switch
+- Zero downtime deployment
+- Clear separation between versions
+
+**Disadvantages:**
+- Requires double resources during deployment
+- Database migrations can be complex
+- Stateful applications need special handling
+
+### 8.3 Canary Deployment
+
+**Problem:** Blue/Green is all-or-nothing - what about gradual rollout?
+
+**Solution:** Canary deployment - gradually shift traffic to new version
+
+```bash
+# 1. Deploy canary version (10% of pods)
+kubectl scale deployment auth --replicas=10
+kubectl create deployment auth-canary --image=auth-service:2.0
+kubectl scale deployment auth-canary --replicas=1
+
+# 2. Service will load balance between versions (90% old, 10% new)
+kubectl get pods -l app=auth
+
+# 3. Monitor canary metrics
+# If successful, gradually increase canary replicas
+kubectl scale deployment auth-canary --replicas=3
+kubectl scale deployment auth --replicas=7
+
+# 4. Eventually replace all traffic
+kubectl scale deployment auth --replicas=0
+kubectl scale deployment auth-canary --replicas=10
+```
+
+### 8.4 Rollbacks
 
 **Rollback deployment:**
 ```bash
+# View rollout history
 kubectl rollout history deployment/auth
+
+# Rollback to previous version
 kubectl rollout undo deployment/auth
-kubectl rollout undo deployment/auth --to-revision=1
+
+# Rollback to specific revision
+kubectl rollout undo deployment/auth --to-revision=2
+
+# Check rollback status
+kubectl rollout status deployment/auth
+
+# Verify rollback
+kubectl describe deployment auth | grep Image
+```
+
+### 8.5 Deployment Strategy Comparison
+
+| Strategy | Downtime | Resource Usage | Rollback Speed | Risk | Complexity |
+|----------|----------|----------------|----------------|------|------------|
+| **Rolling Update** | None | Normal | Medium | Medium | Low |
+| **Blue/Green** | None | 2x during deploy | Instant | Low | Medium |
+| **Canary** | None | 1.1-2x | Medium | Very Low | High |
+| **Recreate** | Yes | Normal | Medium | High | Very Low |
+
+### 8.6 Hands-on Exercise: Deployment Strategies
+
+**Exercise: Compare deployment strategies**
+
+```bash
+# 1. Rolling Update Exercise
+kubectl apply -f k8s/auth-deployment.yaml
+kubectl scale deployment auth --replicas=4
+
+# Monitor during update
+kubectl get pods -l app=auth -w &
+kubectl set image deployment/auth auth=auth-service:2.0
+# Observe gradual pod replacement
+
+# 2. Blue/Green Exercise  
+kubectl create deployment auth-blue --image=auth-service:1.0
+kubectl create deployment auth-green --image=auth-service:2.0
+kubectl scale deployment auth-blue --replicas=3
+kubectl scale deployment auth-green --replicas=3
+
+# Switch service between versions
+kubectl patch service auth -p '{"spec":{"selector":{"app":"auth-blue"}}}'
+kubectl patch service auth -p '{"spec":{"selector":{"app":"auth-green"}}}'
+
+# 3. Test rollback
+kubectl rollout undo deployment/auth
+kubectl rollout status deployment/auth
 ```
 
 ---

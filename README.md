@@ -352,6 +352,9 @@ Comprehensive guide using this project to learn Kubernetes concepts:
 ```bash
 # Follow the learning guide
 cat K8S-LEARNING-GUIDE.md
+
+# Or view with copy buttons in browser
+open k8s-guide-viewer.html
 ```
 
 ### Interactive Presentation

@@ -322,8 +322,17 @@ kubectl get pods -n kube-system | grep control-plane</pre>
             </div>
 
             <div class="code-block">
-<pre># Create a simple pod
+<pre># FIRST: Deploy PostgreSQL (auth-service dependency)
+kubectl apply -f k8s/postgres-secrets.yaml -f k8s/postgres-service.yaml -f k8s/postgres-statefulset.yaml
+kubectl wait --for=condition=ready pod postgres-0 --timeout=120s
+
+# Create auth pod
 kubectl run auth-pod --image=auth-service:1.0 --port=4200
+
+# Access pod directly with curl
+kubectl port-forward auth-pod 4200:4200 &
+curl http://localhost:4200/health
+curl -X POST http://localhost:4200/register -H "Content-Type: application/json" -d '{"username":"test","email":"test@example.com","password":"password123"}'
 
 # See pod details
 kubectl describe pod auth-pod
@@ -611,13 +620,33 @@ spec:
                 </div>
             </div>
 
+            <h3>Rolling Update Strategy</h3>
             <div class="code-block">
-<pre># Rolling update
+<pre># Rolling update (default)
 kubectl set image deployment/auth auth=auth-service:2.0
 kubectl rollout status deployment/auth
+kubectl get pods -l app=auth -w  # Watch gradual replacement
 
-# Rollback if needed
-kubectl rollout undo deployment/auth</pre>
+# Configure rolling update parameters
+spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1</pre>
+            </div>
+
+            <h3>Blue/Green Deployment</h3>
+            <div class="code-block">
+<pre># Create green deployment
+kubectl create deployment auth-green --image=auth-service:2.0
+kubectl scale deployment auth-green --replicas=3
+
+# Switch service to green
+kubectl patch service auth -p '{"spec":{"selector":{"app":"auth-green"}}}'
+
+# Remove blue deployment
+kubectl delete deployment auth-blue</pre>
             </div>
         </div>
 

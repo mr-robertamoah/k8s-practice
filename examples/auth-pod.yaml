@@ -4,6 +4,8 @@ metadata:
   name: auth-pod
   labels:
     app: auth
+    version: v1
+    environment: staging
 spec:
   containers:
   - name: auth
