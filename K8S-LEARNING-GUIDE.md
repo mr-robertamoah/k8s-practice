@@ -4,6 +4,54 @@
 
 This guide uses our social media microservices project to demonstrate Kubernetes concepts progressively, from basic architecture to advanced deployment patterns.
 
+## 🎯 Learning Objectives
+
+By the end of this guide, you will:
+- Understand Kubernetes architecture and core components
+- Deploy and manage containerized applications
+- Implement service discovery and networking
+- Configure persistent storage and StatefulSets
+- Set up ingress and external access
+- Implement scaling and deployment strategies
+- Apply security best practices and access control
+- Monitor and troubleshoot applications
+
+## 📊 Architecture Overview
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    Kubernetes Cluster                          │
+│  ┌─────────────────┐              ┌─────────────────────────┐  │
+│  │  Control Plane  │              │     Worker Nodes        │  │
+│  │                 │              │                         │  │
+│  │  ┌─────────────┐│              │  ┌─────────────────────┐│  │
+│  │  │ API Server  ││              │  │      kubelet        ││  │
+│  │  └─────────────┘│              │  └─────────────────────┘│  │
+│  │  ┌─────────────┐│              │  ┌─────────────────────┐│  │
+│  │  │    etcd     ││              │  │    kube-proxy       ││  │
+│  │  └─────────────┘│              │  └─────────────────────┘│  │
+│  │  ┌─────────────┐│              │  ┌─────────────────────┐│  │
+│  │  │  Scheduler  ││              │  │ Container Runtime   ││  │
+│  │  └─────────────┘│              │  └─────────────────────┘│  │
+│  │  ┌─────────────┐│              │                         │  │
+│  │  │ Controller  ││              │     ┌─────────────┐     │  │
+│  │  │  Manager    ││              │     │    Pods     │     │  │
+│  │  └─────────────┘│              │     └─────────────┘     │  │
+│  └─────────────────┘              └─────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+## 🚀 Learning Path
+
+```
+Beginner → Intermediate → Advanced → Expert
+   │           │             │         │
+   ▼           ▼             ▼         ▼
+ Pods      Services      Ingress   Monitoring
+ ReplicaSets  Storage    Security  Troubleshooting
+ Deployments  Scaling    RBAC/ABAC  Performance
+```
+
 ## Table of Contents
 
 1. [Kubernetes Architecture Overview](#1-kubernetes-architecture-overview)
@@ -154,6 +202,83 @@ docker exec -it social-app-worker ctr -n k8s.io containers list
 - **DaemonSets** (like kube-proxy) run on ALL nodes
 - **Static Pods** (control plane components) only run on control plane
 
+### 1.4 DaemonSets - System Services on Every Node
+
+**Problem:** Some services need to run on EVERY node (logging agents, monitoring, networking)
+
+**Solution:** DaemonSet ensures one pod per node automatically
+
+**Examine existing DaemonSets:**
+```bash
+# List all DaemonSets in cluster
+kubectl get daemonsets --all-namespaces
+
+# Examine kube-proxy DaemonSet
+kubectl describe daemonset -n kube-system kube-proxy
+
+# See pods on each node
+kubectl get pods -n kube-system -l k8s-app=kube-proxy -o wide
+```
+
+**Create custom DaemonSet example:**
+```yaml
+# node-logger.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-logger
+spec:
+  selector:
+    matchLabels:
+      app: node-logger
+  template:
+    metadata:
+      labels:
+        app: node-logger
+    spec:
+      containers:
+      - name: logger
+        image: busybox
+        command: ['sh', '-c', 'while true; do echo "Node: $NODE_NAME - $(date)"; sleep 30; done']
+        env:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        volumeMounts:
+        - name: varlog
+          mountPath: /var/log
+      volumes:
+      - name: varlog
+        hostPath:
+          path: /var/log
+```
+
+```bash
+# Apply DaemonSet
+kubectl apply -f node-logger.yaml
+
+# Verify one pod per node
+kubectl get pods -l app=node-logger -o wide
+
+# Check logs from different nodes
+kubectl logs -l app=node-logger
+
+# Add new node and watch DaemonSet automatically deploy
+# (In Kind, you can't easily add nodes, but in real clusters this happens automatically)
+```
+
+**When to use DaemonSets:**
+- **Log collection** (Fluentd, Filebeat)
+- **Monitoring agents** (Node Exporter, Datadog agent)
+- **Network plugins** (Calico, Flannel)
+- **Storage daemons** (Ceph, GlusterFS)
+- **Security agents** (Falco, Twistlock)
+
+**DaemonSet vs Deployment:**
+- **DaemonSet**: Exactly one pod per node, follows node lifecycle
+- **Deployment**: Specified number of replicas, scheduler decides placement
+
 ---
 
 ## 2. Container to Pod Evolution
@@ -168,6 +293,27 @@ docker exec -it social-app-worker ctr -n k8s.io containers list
 ### 2.2 Pod Solution
 
 **Solution:** Pod = smallest deployable unit containing one or more containers
+
+**Pod Lifecycle Diagram:**
+```
+Pending → Running → Succeeded/Failed
+   │        │           │
+   ▼        ▼           ▼
+Scheduled  Ready    Terminated
+```
+
+**Pod Components:**
+```
+┌──────────────────────────────────────────────────┐
+│                        Pod                          │
+│  ┌─────────────────┐    ┌─────────────────┐  │
+│  │   Container 1   │    │   Container 2   │  │
+│  │                 │    │                 │  │
+│  └─────────────────┘    └─────────────────┘  │
+│                                                  │
+│  Shared: Network, Storage, Lifecycle             │
+└──────────────────────────────────────────────────┘
+```
 
 **IMPORTANT: Build and load auth-service image first:**
 
@@ -330,7 +476,7 @@ spec:
     spec:
       containers:
       - name: auth
-        image: auth-service:0.1
+        image: auth-service:1.0
         ports:
         - containerPort: 4200
 ```
@@ -391,7 +537,7 @@ spec:
     spec:
       containers:
       - name: auth
-        image: auth-service:0.1
+        image: auth-service:1.0
         ports:
         - containerPort: 4200
 ```
@@ -481,6 +627,14 @@ kubectl describe deployment auth
 
 **Problem:** Pods have dynamic IPs and can be recreated
 
+**Service Discovery Flow:**
+```
+Client Request → Service (ClusterIP) → Endpoints → Pod
+      │              │                │         │
+      ▼              ▼                ▼         ▼
+   DNS Name      Stable IP        Pod IPs   Container
+```
+
 **Demonstrate:**
 ```bash
 kubectl get pods -o wide  # Note IP addresses
@@ -491,6 +645,8 @@ kubectl get pods -o wide  # IP changed!
 ### 4.2 Service Types
 
 #### ClusterIP (Default)
+**What it achieves:** Provides internal cluster communication with stable IP and DNS name
+
 ```bash
 kubectl apply -f k8s/auth-service.yaml
 kubectl get svc auth
@@ -506,7 +662,14 @@ nslookup auth
 wget -qO- http://auth/health
 ```
 
+**Use cases:**
+- Internal microservice communication
+- Database access within cluster
+- Default choice for most services
+
 #### NodePort
+**What it achieves:** Exposes service on each node's IP at a static port for external access
+
 ```yaml
 # auth-nodeport.yaml
 apiVersion: v1
@@ -529,7 +692,14 @@ kubectl get svc auth-nodeport
 # Access via http://localhost:30200
 ```
 
+**Use cases:**
+- Development and testing environments
+- Simple external access without load balancer
+- When you need direct node access
+
 #### LoadBalancer (Cloud only)
+**What it achieves:** Provisions external load balancer (AWS ELB, GCP LB) for production external access
+
 ```yaml
 # auth-lb.yaml
 apiVersion: v1
@@ -544,6 +714,77 @@ spec:
   selector:
     app: auth
 ```
+
+**Cloud Provider Requirements:**
+
+**For EKS (Managed Kubernetes):**
+```bash
+# LoadBalancer works out-of-the-box with AWS Load Balancer Controller
+# Install AWS Load Balancer Controller
+kubectl apply -k "github.com/aws/eks-charts/stable/aws-load-balancer-controller//crds?ref=master"
+
+# Service automatically provisions ALB/NLB
+kubectl apply -f auth-lb.yaml
+kubectl get svc auth-lb  # External-IP shows AWS load balancer DNS
+```
+
+**For Self-hosted EC2 Cluster:**
+```bash
+# Requires cloud-controller-manager with AWS credentials
+# 1. Install AWS cloud provider
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/cloud-provider-aws/master/manifests/rbac.yaml
+
+# 2. Configure nodes with proper IAM roles
+# EC2 instances need:
+# - AmazonEKSWorkerNodePolicy
+# - AmazonEKS_CNI_Policy  
+# - AmazonEC2ContainerRegistryReadOnly
+
+# 3. Tag EC2 instances and subnets
+# kubernetes.io/cluster/<cluster-name>=owned
+# kubernetes.io/role/elb=1 (for public subnets)
+# kubernetes.io/role/internal-elb=1 (for private subnets)
+
+# 4. LoadBalancer service will then provision ELB
+kubectl apply -f auth-lb.yaml
+```
+
+**Use cases:**
+- Production external access
+- Cloud environments with load balancer support
+- When you need cloud provider integration
+
+#### ExternalName
+**What it achieves:** Maps service to external DNS name, enabling internal services to access external resources through Kubernetes DNS
+
+```yaml
+# external-db.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: external-database
+spec:
+  type: ExternalName
+  externalName: db.example.com
+  ports:
+  - port: 5432
+```
+
+```bash
+kubectl apply -f external-db.yaml
+
+# Test external name resolution
+kubectl run test-pod --image=busybox --rm -it -- sh
+# Inside pod:
+nslookup external-database
+# Returns: db.example.com
+```
+
+**Use cases:**
+- Accessing external databases (RDS, Cloud SQL)
+- Migrating services gradually to Kubernetes
+- Abstracting external service locations
+- Development environments pointing to shared external services
 
 ### 4.3 Service Discovery
 
@@ -581,15 +822,65 @@ spec:
 
 ```bash
 kubectl apply -f postgres-pod-ephemeral.yaml
-kubectl exec -it postgres-ephemeral -- psql -U postgres -c "CREATE DATABASE testdb;"
+kubectl exec -it postgres-ephemeral -- psql -U postgres -c "CREATE DATABASE exampledb;"
 kubectl delete pod postgres-ephemeral
 kubectl apply -f postgres-pod-ephemeral.yaml
-kubectl exec -it postgres-ephemeral -- psql -U postgres -l  # testdb is gone!
+kubectl exec -it postgres-ephemeral -- psql -U postgres -l  # exampledb is gone!
 ```
 
 ### 5.2 Persistent Volumes (PV) and Claims (PVC)
 
 **Solution:** Persistent storage that survives pod restarts
+
+**PV vs PVC - Key Differences:**
+
+| Aspect | PersistentVolume (PV) | PersistentVolumeClaim (PVC) |
+|--------|----------------------|-----------------------------|
+| **What** | Actual storage resource | Request for storage |
+| **Created by** | Cluster admin | Application developer |
+| **Scope** | Cluster-wide resource | Namespace-scoped |
+| **Lifecycle** | Independent of pods | Bound to pod lifecycle |
+| **Purpose** | Provides storage | Consumes storage |
+
+**Demonstrate the relationship:**
+```bash
+# 1. Create PV (admin task)
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: demo-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    path: /tmp/demo-pv
+EOF
+
+# 2. Create PVC (developer task)
+cat <<EOF | kubectl apply -f -
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: demo-pvc
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: manual
+EOF
+
+# 3. Check binding
+kubectl get pv,pvc
+# PV shows: Bound to default/demo-pvc
+# PVC shows: Bound to demo-pv
+```
 
 **Examine our StatefulSet:**
 ```bash
@@ -601,10 +892,10 @@ kubectl describe pvc postgres-data-postgres-0
 
 **Test persistence:**
 ```bash
-kubectl exec -it postgres-0 -- psql -U postgres -c "CREATE DATABASE testdb;"
+kubectl exec -it postgres-0 -- psql -U postgres -c "CREATE DATABASE exampledb;"
 kubectl delete pod postgres-0
 # Wait for pod to restart
-kubectl exec -it postgres-0 -- psql -U postgres -l  # testdb still exists!
+kubectl exec -it postgres-0 -- psql -U postgres -l  # exampledb still exists!
 ```
 
 ### 5.3 StatefulSet vs Deployment
@@ -613,6 +904,63 @@ kubectl exec -it postgres-0 -- psql -U postgres -l  # testdb still exists!
 - **Stable network identities** (postgres-0, postgres-1, not random names)
 - **Ordered deployment/scaling** (postgres-0 must start before postgres-1)
 - **Persistent storage per instance** (each database instance needs its own data)
+
+**Demonstrate Deployment sharing same PVC (problematic for databases):**
+
+```yaml
+# postgres-deployment-shared.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shared-postgres-data
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-deployment
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: postgres-shared
+  template:
+    metadata:
+      labels:
+        app: postgres-shared
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:15
+        env:
+        - name: POSTGRES_PASSWORD
+          value: postgres
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: shared-postgres-data  # SAME PVC for all pods!
+```
+
+```bash
+# Apply and see the problem
+kubectl apply -f postgres-deployment-shared.yaml
+
+# Check pods - only one will start successfully
+kubectl get pods -l app=postgres-shared
+kubectl logs -l app=postgres-shared
+# Error: database files are being used by another process
+
+# Multiple pods cannot share same PostgreSQL data directory
+# This is why databases need StatefulSets with individual PVCs
+```
 
 **Why StatefulSet for PostgreSQL:**
 
@@ -814,6 +1162,59 @@ kubectl describe pod postgres-1 | grep -A 5 Volumes
 - **Scaling** creates new PVCs automatically
 - **Ordered provisioning** matches pod creation order
 
+### 5.7 Database Scaling with StatefulSets - Why and When
+
+**Question:** If applications connect to only one database instance, why scale databases?
+
+**Answer:** Database scaling serves different purposes than application scaling:
+
+#### 1. Read Replicas Pattern
+```bash
+# Scale PostgreSQL StatefulSet
+kubectl scale statefulset postgres --replicas=3
+
+# postgres-0: Primary (read/write)
+# postgres-1: Read replica
+# postgres-2: Read replica
+
+# Applications can connect to different instances for different purposes:
+# - Write operations -> postgres-0.postgres.default.svc.cluster.local
+# - Read operations -> postgres-1.postgres.default.svc.cluster.local, postgres-2.postgres.default.svc.cluster.local
+```
+
+#### 2. High Availability Setup
+```bash
+# Multiple instances provide failover capability
+# If postgres-0 fails, postgres-1 can be promoted to primary
+
+# Check individual database instances
+kubectl exec -it postgres-0 -- psql -U postgres -c "SELECT pg_is_in_recovery();"
+kubectl exec -it postgres-1 -- psql -U postgres -c "SELECT pg_is_in_recovery();"
+```
+
+#### 3. Sharding/Partitioning
+```bash
+# Different StatefulSet instances can handle different data partitions
+# postgres-0: Users 1-1000
+# postgres-1: Users 1001-2000
+# postgres-2: Users 2001-3000
+
+# Application logic routes queries to appropriate instance
+```
+
+**When NOT to scale databases:**
+- **Single-instance databases** (development, small applications)
+- **When application doesn't support read replicas**
+- **Simple CRUD applications with low traffic**
+
+**When TO scale databases:**
+- **High read traffic** (read replicas)
+- **High availability requirements** (failover replicas)
+- **Large datasets** (sharding)
+- **Geographic distribution** (regional replicas)
+
+**Important:** Database scaling requires application-level awareness and configuration, unlike stateless application scaling which is transparent.
+
 ---
 
 ## 6. Ingress and External Access
@@ -846,7 +1247,100 @@ kubectl get svc
 # http://localhost:31890/comments
 ```
 
-### 6.2 Ingress Controller - The Traffic Manager
+### 6.2 Build and Deploy All Services
+
+**Before configuring ingress, let's build and deploy all our microservices:**
+
+#### Build and Load Posts Service
+```bash
+# Build posts service image
+cd services/posts-service
+docker build -t posts-service:1.0 .
+
+# Load into Kind cluster
+kind load docker-image posts-service:1.0 --name social-app
+
+# Verify image is available
+docker exec -it social-app-control-plane crictl images | grep posts-service
+
+# Deploy posts service
+cd ../..
+kubectl apply -f k8s/posts-deployment.yaml
+kubectl apply -f k8s/posts-service.yaml
+
+# Verify deployment
+kubectl get pods -l app=posts
+kubectl get svc posts
+```
+
+#### Test Posts Service with NodePort
+```bash
+# Expose posts service via NodePort for testing
+kubectl expose deployment posts --type=NodePort --port=80 --target-port=4000 --name=posts-nodeport
+
+# Get the NodePort
+kubectl get svc posts-nodeport
+# Note the port (e.g., 80:31234/TCP)
+
+# Test posts service directly
+curl http://localhost:31234/posts
+curl http://localhost:31234/health
+
+# Create a test post (requires auth token)
+# First get auth token
+TOKEN=$(curl -s -X POST http://localhost:30200/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"testuser","password":"password123"}' | jq -r '.token')
+
+# Create post
+curl -X POST http://localhost:31234/posts \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"title":"Test Post","body":"This is a test post"}'
+
+# Verify post was created
+curl http://localhost:31234/posts
+```
+
+#### Exercise: Build Comments and Frontend Services
+**Your task:** Follow the same pattern to build and deploy comments and frontend services
+
+```bash
+# Comments service
+cd services/comments-service
+# TODO: Build image, load to Kind, deploy
+
+# Frontend service  
+cd services/frontend-service
+# TODO: Build image, load to Kind, deploy
+
+# Test each service with NodePort exposure
+```
+
+**Solution:**
+```bash
+# Comments service
+cd services/comments-service
+docker build -t comments-service:1.0 .
+kind load docker-image comments-service:1.0 --name social-app
+cd ../..
+kubectl apply -f k8s/comments-deployment.yaml
+kubectl apply -f k8s/comments-service.yaml
+
+# Frontend service
+cd services/frontend-service
+docker build -t frontend-service:1.0 .
+kind load docker-image frontend-service:1.0 --name social-app
+cd ../..
+kubectl apply -f k8s/frontend-deployment.yaml
+kubectl apply -f k8s/frontend-service.yaml
+
+# Verify all services
+kubectl get pods
+kubectl get svc
+```
+
+### 6.4 Ingress Controller - The Traffic Manager
 
 **Solution:** Ingress Controller acts as a reverse proxy/load balancer
 
@@ -884,7 +1378,7 @@ kubectl logs -n ingress-nginx deployment/ingress-nginx-controller
 4. **Terminates** SSL/TLS if configured
 5. **Load balances** to backend services
 
-### 6.3 Ingress Resource - The Routing Rules
+### 6.5 Ingress Resource - The Routing Rules
 
 **Ingress Resource defines routing rules:**
 
@@ -944,7 +1438,7 @@ kubectl describe ingress micro-ingress
 kubectl exec -n ingress-nginx deployment/ingress-nginx-controller -- cat /etc/nginx/nginx.conf | grep -A 10 micro.local
 ```
 
-### 6.4 Path-based vs Host-based Routing
+### 6.6 Path-based vs Host-based Routing
 
 **Path-based routing (what we use):**
 ```yaml
@@ -967,30 +1461,183 @@ kubectl exec -n ingress-nginx deployment/ingress-nginx-controller -- cat /etc/ng
 - host: micro.local          # -> frontend service
 ```
 
-### 6.5 Ingress Annotations - Advanced Features
+**Implement host-based routing:**
+```yaml
+# host-based-ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: host-based-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+  - host: auth.micro.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: auth
+            port:
+              number: 80
+  - host: posts.micro.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: posts
+            port:
+              number: 80
+  - host: comments.micro.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: comments
+            port:
+              number: 80
+  - host: micro.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: frontend
+            port:
+              number: 80
+```
+
+```bash
+# Apply host-based ingress
+kubectl apply -f host-based-ingress.yaml
+
+# Update /etc/hosts for all subdomains
+echo "127.0.0.1 auth.micro.local posts.micro.local comments.micro.local micro.local" | sudo tee -a /etc/hosts
+
+# Test different hosts
+curl http://auth.micro.local/health
+curl http://posts.micro.local/posts
+curl http://comments.micro.local/comments?postId=1
+curl http://micro.local/
+```
+
+### 6.7 How Ingress Maps to Services and Endpoints
+
+**Understand the traffic flow:**
+```bash
+# 1. Check service ClusterIPs
+kubectl get svc auth posts comments frontend
+# auth        ClusterIP   10.96.1.100   <none>        80/TCP
+# posts       ClusterIP   10.96.1.101   <none>        80/TCP
+
+# 2. Check service endpoints (actual pod IPs)
+kubectl get endpoints auth posts comments frontend
+# auth        10.244.1.5:4200,10.244.2.3:4200
+# posts       10.244.1.6:4000
+
+# 3. See how ingress maps paths to services
+kubectl describe ingress micro-ingress
+# Rules:
+#   Host        Path  Backends
+#   ----        ----  --------
+#   micro.local
+#               /api/auth      auth:80 (10.244.1.5:4200,10.244.2.3:4200)
+#               /api/posts     posts:80 (10.244.1.6:4000)
+
+# 4. Check NGINX configuration
+kubectl exec -n ingress-nginx deployment/ingress-nginx-controller -- cat /etc/nginx/nginx.conf | grep -A 5 "location /api/auth"
+```
+
+**Traffic flow:**
+1. **Client** -> `http://micro.local/api/auth/health`
+2. **DNS** -> `127.0.0.1` (from /etc/hosts)
+3. **Ingress Controller** -> Matches `/api/auth` path
+4. **Service** -> `auth:80` (ClusterIP 10.96.1.100:80)
+5. **Endpoints** -> Pod IPs (10.244.1.5:4200, 10.244.2.3:4200)
+6. **Load Balancing** -> One of the auth pods
+7. **Response** -> Back through the chain
+
+### 6.8 Ingress Annotations - Advanced Features
+
+**What are annotations?**
+Annotations are key-value metadata that provide additional configuration to Kubernetes resources. For Ingress, they control how the ingress controller (NGINX) handles traffic.
 
 **Common NGINX Ingress annotations:**
 
 ```yaml
+# enhanced-ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
 metadata:
+  name: enhanced-ingress
   annotations:
-    # Rewrite URL paths
+    # Rewrite URL paths - removes path prefix before forwarding
     nginx.ingress.kubernetes.io/rewrite-target: /
     
-    # Enable CORS
+    # Enable CORS - allows cross-origin requests
     nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "*"
     
-    # Rate limiting
-    nginx.ingress.kubernetes.io/rate-limit: "100"
+    # Rate limiting - prevents abuse
+    nginx.ingress.kubernetes.io/rate-limit-rps: "10"
     
-    # SSL redirect
+    # SSL redirect - forces HTTPS
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     
-    # Custom timeouts
+    # Custom timeouts - for long-running requests
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     
-    # Load balancing method
+    # Load balancing method - sticky sessions
     nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"
+    
+    # Custom headers
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header X-Custom-Header "Kubernetes Ingress";
+spec:
+  rules:
+  - host: micro.local
+    http:
+      paths:
+      - path: /api/auth
+        pathType: Prefix
+        backend:
+          service:
+            name: auth
+            port:
+              number: 80
+```
+
+**Annotation explanations:**
+
+| Annotation | Purpose | When to Use |
+|------------|---------|-------------|
+| `rewrite-target: /` | Removes path prefix | When backend expects root path |
+| `enable-cors: "true"` | Allows cross-origin requests | For frontend-backend communication |
+| `rate-limit-rps: "10"` | Limits requests per second | Prevent API abuse |
+| `ssl-redirect: "true"` | Forces HTTPS | Production security |
+| `proxy-read-timeout: "3600"` | Extends timeout | Long-running operations |
+| `upstream-hash-by` | Consistent routing | Sticky sessions |
+
+**Test annotations:**
+```bash
+# Apply enhanced ingress
+kubectl apply -f enhanced-ingress.yaml
+
+# Test rate limiting
+for i in {1..15}; do curl -s http://micro.local/api/auth/health; echo; done
+# Should see rate limit errors after 10 requests
+
+# Check custom headers
+curl -I http://micro.local/api/auth/health
+# Should see: X-Custom-Header: Kubernetes Ingress
 ```
 
 ### 6.6 Test Ingress Routing
@@ -1106,18 +1753,165 @@ kubectl get hpa
 kubectl describe hpa auth-hpa
 ```
 
-**Generate load to test:**
+**Install Metrics Server (required for HPA):**
 ```bash
+# Install metrics server for Kind
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+
+# Patch metrics server for Kind (insecure TLS)
+kubectl patch deployment metrics-server -n kube-system --type='json' -p='[
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/args/-",
+    "value": "--kubelet-insecure-tls"
+  }
+]'
+
+# Wait for metrics server to be ready
+kubectl wait --for=condition=ready pod -l k8s-app=metrics-server -n kube-system --timeout=60s
+
+# Verify metrics are available
+kubectl top nodes
+kubectl top pods
+```
+
+**Generate load and observe scaling:**
+```bash
+# Terminal 1: Monitor HPA and pods
+watch -n 2 'kubectl get hpa,pods -l app=auth'
+
+# Terminal 2: Generate load
 kubectl run load-generator --image=busybox --rm -it -- sh
 # Inside pod:
 while true; do wget -q -O- http://auth/health; done
+
+# Terminal 3: Monitor resource usage
+watch -n 2 'kubectl top pods -l app=auth'
+```
+
+**Observe scaling behavior:**
+```bash
+# Watch the scaling process
+# 1. CPU usage increases above 70%
+# 2. HPA detects high CPU after ~1-2 minutes
+# 3. New pods are created
+# 4. Load distributes across more pods
+# 5. CPU usage per pod decreases
+# 6. When load stops, pods scale down after ~5 minutes
+
+# Check HPA events
+kubectl describe hpa auth-hpa
+# Events:
+#   Normal  SuccessfulRescale  2m   horizontal-pod-autoscaler  New size: 4; reason: cpu resource utilization (percentage of request) above target
+#   Normal  SuccessfulRescale  5m   horizontal-pod-autoscaler  New size: 2; reason: All metrics below target
+```
+
+**Alternative if metrics server fails:**
+```bash
+# Use custom metrics or manual scaling demonstration
+kubectl scale deployment auth --replicas=1
+
+# Simulate high load scenario
+echo "Simulating high CPU load..."
+kubectl patch deployment auth -p '{
+  "spec": {
+    "template": {
+      "spec": {
+        "containers": [{
+          "name": "auth",
+          "resources": {
+            "requests": {"cpu": "100m"},
+            "limits": {"cpu": "200m"}
+          }
+        }]
+      }
+    }
+  }
+}'
+
+# Manual scaling to show effect
+kubectl scale deployment auth --replicas=5
+kubectl get pods -l app=auth -w
 ```
 
 ---
 
 ## 8. Deployment Strategies
 
-### 8.1 Rolling Updates (Default)
+### 8.1 Recreate Strategy (Not Recommended)
+
+**Problem:** Simplest update strategy but causes downtime
+
+**Recreate Strategy Configuration:**
+```yaml
+# auth-deployment-recreate.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-recreate
+spec:
+  replicas: 3
+  strategy:
+    type: Recreate  # Terminates all pods before creating new ones
+  selector:
+    matchLabels:
+      app: auth-recreate
+  template:
+    metadata:
+      labels:
+        app: auth-recreate
+    spec:
+      containers:
+      - name: auth
+        image: auth-service:1.0
+        ports:
+        - containerPort: 4200
+```
+
+**Demonstrate Recreate strategy problems:**
+```bash
+# Deploy with recreate strategy
+kubectl apply -f auth-deployment-recreate.yaml
+
+# Create service for testing
+kubectl expose deployment auth-recreate --port=80 --target-port=4200
+
+# Terminal 1: Monitor availability
+while true; do 
+  curl -s http://auth-recreate/health && echo " - Available" || echo " - UNAVAILABLE"
+  sleep 1
+done
+
+# Terminal 2: Perform update
+kubectl set image deployment/auth-recreate auth=auth-service:2.0
+
+# Terminal 3: Watch pod lifecycle
+kubectl get pods -l app=auth-recreate -w
+```
+
+**Observe the downtime:**
+```bash
+# You'll see:
+# 1. All old pods terminate simultaneously
+# 2. Service becomes unavailable (UNAVAILABLE messages)
+# 3. New pods start
+# 4. Service becomes available again
+# 5. Total downtime: ~30-60 seconds
+```
+
+**Why Recreate is problematic:**
+- **Downtime**: Service unavailable during update
+- **All-or-nothing**: If new version fails, entire service is down
+- **Resource waste**: Requires full capacity during update
+- **User impact**: Users experience service interruption
+
+**When Recreate might be acceptable:**
+- Development environments
+- Maintenance windows
+- Applications that can't run multiple versions simultaneously
+- Stateful applications with complex migration requirements
+
+### 8.2 Rolling Updates (Default - Recommended)
 
 **Problem:** Need to update applications without downtime
 
@@ -1161,11 +1955,11 @@ spec:
 # Build new version
 cd services/auth-service
 # Make a small change to server.js (add console.log)
-docker build -t auth-service:2.0 .
-kind load docker-image auth-service:2.0 --name social-app
+docker build -t auth-service:3.0 .
+kind load docker-image auth-service:3.0 --name social-app
 
 # Rolling update
-kubectl set image deployment/auth auth=auth-service:2.0
+kubectl set image deployment/auth auth=auth-service:3.0
 kubectl rollout status deployment/auth
 
 # Watch the rolling update process
@@ -1324,24 +2118,88 @@ kubectl scale deployment auth --replicas=0
 kubectl scale deployment auth-canary --replicas=10
 ```
 
-### 8.4 Rollbacks
+### 8.4 Rollbacks and Revision Management
 
-**Rollback deployment:**
+**Understanding REVISION and CHANGE-CAUSE:**
+
+**REVISION:** Sequential number assigned to each deployment update
+**CHANGE-CAUSE:** Description of what changed (from kubectl command or annotation)
+
+**Demonstrate revision tracking:**
 ```bash
-# View rollout history
+# 1. Initial deployment (revision 1)
+kubectl apply -f k8s/auth-deployment.yaml
+kubectl annotate deployment auth kubernetes.io/change-cause="Initial deployment with auth-service:1.0"
+
+# 2. First update (revision 2)
+kubectl set image deployment/auth auth=auth-service:2.0
+kubectl annotate deployment auth kubernetes.io/change-cause="Updated to auth-service:2.0 with bug fixes"
+
+# 3. Second update (revision 3)
+kubectl set image deployment/auth auth=auth-service:3.0
+kubectl annotate deployment auth kubernetes.io/change-cause="Updated to auth-service:3.0 with new features"
+
+# View complete rollout history with change causes
 kubectl rollout history deployment/auth
+# REVISION  CHANGE-CAUSE
+# 1         Initial deployment with auth-service:1.0
+# 2         Updated to auth-service:2.0 with bug fixes
+# 3         Updated to auth-service:3.0 with new features
 
-# Rollback to previous version
+# View specific revision details
+kubectl rollout history deployment/auth --revision=2
+```
+
+**Rollback scenarios:**
+```bash
+# Scenario 1: Rollback to previous version (revision 2)
 kubectl rollout undo deployment/auth
+kubectl rollout history deployment/auth
+# Creates new revision 4 with content from revision 2
 
-# Rollback to specific revision
-kubectl rollout undo deployment/auth --to-revision=2
+# Scenario 2: Rollback to specific revision
+kubectl rollout undo deployment/auth --to-revision=1
+kubectl rollout history deployment/auth
+# Creates new revision 5 with content from revision 1
 
-# Check rollback status
+# Scenario 3: Emergency rollback with monitoring
+# Terminal 1: Monitor service availability
+while true; do curl -s http://micro.local/api/auth/health && echo " - OK" || echo " - FAILED"; sleep 1; done
+
+# Terminal 2: Perform rollback
+kubectl rollout undo deployment/auth
 kubectl rollout status deployment/auth
+# Watch service recover immediately
+```
 
-# Verify rollback
+**Best practices for revision management:**
+```bash
+# Always add change-cause for tracking
+kubectl set image deployment/auth auth=auth-service:4.0 \
+  --record  # Deprecated but still works
+
+# Or use annotation (recommended)
+kubectl set image deployment/auth auth=auth-service:4.0
+kubectl annotate deployment auth kubernetes.io/change-cause="Hotfix for security vulnerability CVE-2023-1234"
+
+# Limit revision history (default is 10)
+kubectl patch deployment auth -p '{"spec":{"revisionHistoryLimit":5}}'
+
+# Check current revision
+kubectl get deployment auth -o jsonpath='{.metadata.generation}'
+kubectl get replicaset -l app=auth --sort-by=.metadata.creationTimestamp
+```
+
+**Verify rollback success:**
+```bash
+# Check image version
 kubectl describe deployment auth | grep Image
+
+# Check pod template hash
+kubectl get pods -l app=auth -o jsonpath='{.items[0].metadata.labels.pod-template-hash}'
+
+# Verify application functionality
+curl http://micro.local/api/auth/health
 ```
 
 ### 8.5 Deployment Strategy Comparison
@@ -1507,9 +2365,105 @@ kubectl get events --field-selector involvedObject.name=auth
 
 ---
 
-## 11. Production Deployment with Monitoring and Observability
+## 11. Helm - Kubernetes Package Manager
 
-### 11.1 The Observability Problem
+### 11.1 What is Helm?
+
+**Problem:** Managing complex Kubernetes applications with multiple YAML files is difficult
+
+**Solution:** Helm packages Kubernetes applications into reusable charts
+
+**Helm Components:**
+- **Chart**: Package of Kubernetes resources (like apt package or npm module)
+- **Release**: Instance of a chart deployed to cluster
+- **Repository**: Collection of charts (like Docker Hub for images)
+- **Values**: Configuration parameters for charts
+
+**Install Helm:**
+```bash
+# Install Helm (if not already installed)
+curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+# Verify installation
+helm version
+
+# Add popular repositories
+helm repo add stable https://charts.helm.sh/stable
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm repo update
+```
+
+**Basic Helm operations:**
+```bash
+# Search for charts
+helm search repo postgres
+helm search repo prometheus
+
+# Install a chart
+helm install my-postgres bitnami/postgresql
+
+# List releases
+helm list
+
+# Get release info
+helm status my-postgres
+
+# Upgrade release
+helm upgrade my-postgres bitnami/postgresql --set auth.postgresPassword=newpassword
+
+# Uninstall release
+helm uninstall my-postgres
+```
+
+**Why Helm for monitoring:**
+- **Complex deployments**: Prometheus stack has 20+ Kubernetes resources
+- **Configuration management**: Easy to customize with values.yaml
+- **Dependency management**: Charts can depend on other charts
+- **Versioning**: Track and rollback application versions
+- **Community charts**: Pre-built, tested configurations
+
+### 11.2 Namespaces - Organizing Resources
+
+**What are namespaces?**
+Namespaces provide virtual clusters within a physical cluster for resource isolation and organization.
+
+**Default namespaces:**
+```bash
+# List all namespaces
+kubectl get namespaces
+# default          Active   1h    # Your application resources
+# kube-system      Active   1h    # Kubernetes system components
+# kube-public      Active   1h    # Publicly accessible resources
+# kube-node-lease  Active   1h    # Node heartbeat data
+```
+
+**Create and use namespaces:**
+```bash
+# Create namespace
+kubectl create namespace monitoring
+kubectl create namespace logging
+
+# Deploy to specific namespace
+kubectl apply -f deployment.yaml -n monitoring
+
+# Set default namespace for kubectl
+kubectl config set-context --current --namespace=monitoring
+
+# View resources in namespace
+kubectl get pods -n monitoring
+kubectl get all -n monitoring
+```
+
+**Why use namespaces:**
+- **Environment separation** (dev, staging, prod)
+- **Team isolation** (team-a, team-b)
+- **Resource quotas** (limit CPU/memory per namespace)
+- **RBAC** (different permissions per namespace)
+- **Service discovery** (services can reference across namespaces)
+
+## 12. Production Deployment with Monitoring and Observability
+
+### 12.1 The Observability Problem
 
 **Problem:** In production, you need to:
 - Monitor application performance and health
@@ -1638,7 +2592,7 @@ curl http://micro.local/api/comments/metrics
 2. Import dashboard from `monitoring/grafana-dashboard.json`
 3. Configure data sources (Prometheus, Elasticsearch)
 
-### 11.8 Alerting
+### 12.8 Alerting and Alert Simulation
 
 **Configure alerts for:**
 - High error rates
@@ -1649,6 +2603,158 @@ curl http://micro.local/api/comments/metrics
 ```bash
 # Apply alerting rules
 kubectl apply -f k8s-monitoring/alerts.yaml
+```
+
+**Simulate alert conditions:**
+
+#### 1. High CPU Alert
+```bash
+# Create CPU stress deployment
+cat <<EOF | kubectl apply -f -
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cpu-stress
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cpu-stress
+  template:
+    metadata:
+      labels:
+        app: cpu-stress
+    spec:
+      containers:
+      - name: stress
+        image: progrium/stress
+        args: ["--cpu", "2", "--timeout", "300s"]
+        resources:
+          requests:
+            cpu: 100m
+          limits:
+            cpu: 200m
+EOF
+
+# Monitor alert in Prometheus
+# Go to http://localhost:9090/alerts
+# Should see "HighCPUUsage" alert firing
+```
+
+#### 2. Pod Crash Alert
+```bash
+# Create failing deployment
+kubectl create deployment crash-test --image=busybox --replicas=3
+kubectl patch deployment crash-test -p '{"spec":{"template":{"spec":{"containers":[{"name":"busybox","command":["sh","-c","exit 1"]}]}}}}'
+
+# Watch pods crash and restart
+kubectl get pods -l app=crash-test -w
+
+# Check "PodCrashLooping" alert in Prometheus
+```
+
+#### 3. High Error Rate Alert
+```bash
+# Generate 500 errors
+for i in {1..100}; do
+  curl -s http://micro.local/api/nonexistent || true
+  sleep 0.1
+done
+
+# Check "HighErrorRate" alert in Prometheus
+```
+
+### 12.9 Ingress for Observability Services
+
+**Problem:** Port-forwarding is not scalable for team access
+
+**Solution:** Use ingress to expose monitoring services
+
+```yaml
+# monitoring-ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: monitoring-ingress
+  namespace: monitoring
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+  - host: grafana.micro.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: monitoring-grafana
+            port:
+              number: 80
+  - host: prometheus.micro.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: monitoring-kube-prometheus-prometheus
+            port:
+              number: 9090
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: logging-ingress
+  namespace: logging
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+  - host: kibana.micro.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: kibana-kibana
+            port:
+              number: 5601
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tracing-ingress
+  namespace: observability
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+  - host: jaeger.micro.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: jaeger-query
+            port:
+              number: 16686
+```
+
+```bash
+# Apply monitoring ingress
+kubectl apply -f monitoring-ingress.yaml
+
+# Update /etc/hosts
+echo "127.0.0.1 grafana.micro.local prometheus.micro.local kibana.micro.local jaeger.micro.local" | sudo tee -a /etc/hosts
+
+# Access services via ingress
+# Grafana: http://grafana.micro.local (admin/admin123)
+# Prometheus: http://prometheus.micro.local
+# Kibana: http://kibana.micro.local
+# Jaeger: http://jaeger.micro.local
 ```
 
 ### 11.9 Log Analysis
@@ -1665,7 +2771,209 @@ user_id:"123" AND timestamp:[now-1h TO now]
 service:"auth" AND response_time:>1000
 ```
 
-### 11.10 Production Checklist
+### 12.10 End-to-End Application with Full Observability
+
+**Deploy complete application with monitoring:**
+
+```bash
+# 1. Deploy complete stack
+./deploy-with-monitoring.sh
+
+# 2. Verify all services are running
+kubectl get pods --all-namespaces
+
+# 3. Access application
+echo "Application: http://micro.local"
+echo "Grafana: http://grafana.micro.local (admin/admin123)"
+echo "Prometheus: http://prometheus.micro.local"
+echo "Kibana: http://kibana.micro.local"
+echo "Jaeger: http://jaeger.micro.local"
+```
+
+**User Journey with Observability:**
+
+#### 1. User Registration and Login
+```bash
+# Register new user
+curl -X POST http://micro.local/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "alice",
+    "email": "alice@example.com",
+    "password": "password123"
+  }'
+
+# Login user
+TOKEN=$(curl -s -X POST http://micro.local/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "alice",
+    "password": "password123"
+  }' | jq -r '.token')
+
+echo "Token: $TOKEN"
+```
+
+**What to observe:**
+- **Grafana**: HTTP request metrics, response times
+- **Kibana**: Authentication logs, user registration events
+- **Jaeger**: Request traces across auth service
+- **Prometheus**: API endpoint metrics
+
+#### 2. Create Posts
+```bash
+# Create multiple posts
+for i in {1..5}; do
+  curl -X POST http://micro.local/api/posts \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $TOKEN" \
+    -d "{
+      \"title\": \"Post $i\",
+      \"body\": \"This is the content of post $i\"
+    }"
+  sleep 1
+done
+
+# Get all posts
+curl http://micro.local/api/posts
+```
+
+**What to observe:**
+- **Grafana**: Database connection metrics, POST vs GET request ratios
+- **Kibana**: Post creation logs, database query logs
+- **Jaeger**: Multi-service traces (auth → posts → database)
+- **Prometheus**: Posts service metrics, database metrics
+
+#### 3. Add Comments
+```bash
+# Get first post ID
+POST_ID=$(curl -s http://micro.local/api/posts | jq -r '.[0].id')
+
+# Add comments to the post
+for i in {1..3}; do
+  curl -X POST http://micro.local/api/comments \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $TOKEN" \
+    -d "{
+      \"text\": \"Comment $i on post\",
+      \"postId\": $POST_ID
+    }"
+  sleep 1
+done
+
+# Get comments for the post
+curl "http://micro.local/api/comments?postId=$POST_ID"
+```
+
+**What to observe:**
+- **Grafana**: Comments service metrics, cross-service communication
+- **Kibana**: Comment creation logs, user activity patterns
+- **Jaeger**: Complex traces (auth → comments → posts → database)
+- **Prometheus**: Service dependency metrics
+
+#### 4. Frontend Interaction
+```bash
+# Access frontend
+open http://micro.local
+# Or use curl to see the React app
+curl http://micro.local
+```
+
+**Manual frontend testing:**
+1. Open http://micro.local in browser
+2. Register a new user
+3. Login with credentials
+4. Create posts using the UI
+5. Add comments to posts
+6. View all posts and comments
+
+**What to observe:**
+- **Grafana**: Frontend service metrics, static asset serving
+- **Kibana**: Frontend access logs, user session data
+- **Jaeger**: Full user journey traces
+- **Prometheus**: Frontend performance metrics
+
+#### 5. Generate Load for Monitoring
+```bash
+# Generate realistic load
+./generate-load.sh &
+
+# Or manual load generation
+for i in {1..100}; do
+  # Random user actions
+  curl -s http://micro.local/api/posts > /dev/null
+  curl -s http://micro.local/api/auth/health > /dev/null
+  curl -s "http://micro.local/api/comments?postId=1" > /dev/null
+  sleep 0.5
+done
+```
+
+**What to observe:**
+- **Grafana**: Request rate increases, response time distribution
+- **Kibana**: Log volume increases, error patterns
+- **Jaeger**: Trace sampling, performance bottlenecks
+- **Prometheus**: Resource utilization, scaling triggers
+
+#### 6. Observe Auto-scaling
+```bash
+# Monitor HPA scaling
+watch -n 2 'kubectl get hpa,pods -l app=posts'
+
+# Check resource usage
+watch -n 2 'kubectl top pods -l app=posts'
+```
+
+**What to observe:**
+- **Grafana**: Pod count changes, resource usage patterns
+- **Kibana**: Scaling events, new pod logs
+- **Jaeger**: Load distribution across pods
+- **Prometheus**: HPA metrics, scaling decisions
+
+### 12.11 Observability Dashboard Tour
+
+**Grafana Dashboards to explore:**
+1. **Kubernetes Cluster Overview**: Node resources, pod status
+2. **Application Performance**: Request rates, response times, errors
+3. **Database Performance**: Connection pools, query performance
+4. **Infrastructure Metrics**: CPU, memory, network, storage
+
+**Kibana Queries to try:**
+```
+# Find all authentication events
+service:"auth" AND (message:"login" OR message:"register")
+
+# Find errors across all services
+level:"error"
+
+# Track specific user activity
+user_id:"1" AND timestamp:[now-1h TO now]
+
+# Monitor database queries
+message:"SELECT" OR message:"INSERT" OR message:"UPDATE"
+```
+
+**Jaeger Traces to examine:**
+1. **User Registration Flow**: Frontend → Auth → Database
+2. **Post Creation Flow**: Frontend → Auth → Posts → Database
+3. **Comment Flow**: Frontend → Auth → Comments → Posts → Database
+4. **Error Traces**: Failed authentication, validation errors
+
+**Prometheus Queries to explore:**
+```
+# Request rate per service
+rate(http_requests_total[5m])
+
+# Error rate percentage
+rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m]) * 100
+
+# Response time percentiles
+histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))
+
+# Pod CPU usage
+rate(container_cpu_usage_seconds_total[5m])
+```
+
+### 12.12 Production Checklist
 
 - ✅ Prometheus metrics collection
 - ✅ Grafana dashboards configured
@@ -1677,8 +2985,167 @@ service:"auth" AND response_time:>1000
 - ✅ Horizontal Pod Autoscaling configured
 - ✅ Persistent storage for databases
 - ✅ Ingress with TLS termination
+- ✅ End-to-end observability validation
 
 ---
+
+## 13. Access Control and Security with Kind
+
+### 13.1 Understanding Kubernetes Access Control
+
+**Authentication vs Authorization:**
+```
+User/Service → Authentication → Authorization → Admission Control → API Server
+     │              │              │                │
+     ▼              ▼              ▼                ▼
+  Who are you?   What can you do?  Policy checks   Resource created
+```
+
+### 13.2 Service Accounts in Kind
+
+**Create service accounts with different permissions:**
+
+```bash
+# Create service accounts
+kubectl create serviceaccount app-reader -n social-app
+kubectl create serviceaccount app-writer -n social-app
+kubectl create serviceaccount app-admin -n social-app
+
+# Create roles
+kubectl apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: social-app
+  name: pod-reader
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: social-app
+  name: pod-writer
+rules:
+- apiGroups: [""]
+  resources: ["pods", "services"]
+  verbs: ["get", "list", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: social-app
+  name: pod-admin
+rules:
+- apiGroups: ["*"]
+  resources: ["*"]
+  verbs: ["*"]
+EOF
+
+# Bind roles to service accounts
+kubectl create rolebinding app-reader-binding \
+  --role=pod-reader \
+  --serviceaccount=social-app:app-reader \
+  -n social-app
+
+kubectl create rolebinding app-writer-binding \
+  --role=pod-writer \
+  --serviceaccount=social-app:app-writer \
+  -n social-app
+
+kubectl create rolebinding app-admin-binding \
+  --role=pod-admin \
+  --serviceaccount=social-app:app-admin \
+  -n social-app
+```
+
+### 13.3 Test Access Control
+
+```bash
+# Get service account tokens
+READER_TOKEN=$(kubectl create token app-reader -n social-app)
+WRITER_TOKEN=$(kubectl create token app-writer -n social-app)
+ADMIN_TOKEN=$(kubectl create token app-admin -n social-app)
+
+# Test reader permissions
+kubectl --token=$READER_TOKEN get pods -n social-app  # Should work
+kubectl --token=$READER_TOKEN delete pod auth-xxx -n social-app  # Should fail
+
+# Test writer permissions
+kubectl --token=$WRITER_TOKEN get pods -n social-app  # Should work
+kubectl --token=$WRITER_TOKEN create deployment test --image=nginx -n social-app  # Should fail (no deployment permissions)
+
+# Test admin permissions
+kubectl --token=$ADMIN_TOKEN get pods -n social-app  # Should work
+kubectl --token=$ADMIN_TOKEN delete pod auth-xxx -n social-app  # Should work
+```
+
+### 13.4 Network Policies for Security
+
+```bash
+# Install Calico for network policy support in Kind
+kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.26.1/manifests/calico.yaml
+
+# Create network policy to isolate database
+kubectl apply -f - <<EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-isolation
+  namespace: social-app
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: auth
+    - podSelector:
+        matchLabels:
+          app: posts
+    - podSelector:
+        matchLabels:
+          app: comments
+    ports:
+    - protocol: TCP
+      port: 5432
+EOF
+
+# Test network isolation
+kubectl run test-pod --image=busybox --rm -it -- sh
+# Inside pod: nc -zv postgres.social-app.svc.cluster.local 5432
+# Should fail (no matching labels)
+```
+
+### 13.5 Pod Security Standards
+
+```bash
+# Apply pod security standards
+kubectl label namespace social-app pod-security.kubernetes.io/enforce=restricted
+kubectl label namespace social-app pod-security.kubernetes.io/audit=restricted
+kubectl label namespace social-app pod-security.kubernetes.io/warn=restricted
+
+# Try to create privileged pod (should fail)
+kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privileged-pod
+  namespace: social-app
+spec:
+  containers:
+  - name: test
+    image: nginx
+    securityContext:
+      privileged: true
+EOF
+```
 
 ## Summary
 
@@ -1693,5 +3160,6 @@ This guide demonstrates Kubernetes concepts using real microservices:
 7. **Scaling**: Manual and automatic based on metrics
 8. **Deployments**: Rolling updates, blue/green, rollbacks
 9. **Monitoring**: Prometheus, Grafana, ELK, Jaeger for full observability
+10. **Security**: RBAC, network policies, pod security standards
 
-Each concept solves specific problems in container orchestration, building from simple containers to complex distributed systems with production-grade monitoring.
+Each concept solves specific problems in container orchestration, building from simple containers to complex distributed systems with production-grade monitoring and security.

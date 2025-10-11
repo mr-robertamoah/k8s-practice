@@ -152,6 +152,11 @@ app.post('/register', async (req, res) => {
 app.post('/login', async (req, res) => {
   try {
     const { username, password } = req.body;
+    console.log(username, password);
+    
+    if (!username || !password) {
+      return res.status(400).json({ error: 'All fields required' });
+    }
     
     const { rows } = await pool.query(
       'SELECT * FROM users WHERE username = $1',

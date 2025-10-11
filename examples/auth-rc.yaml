@@ -13,7 +13,7 @@ spec:
     spec:
       containers:
       - name: auth
-        image: auth-service:0.1
+        image: auth-service:1.0
         ports:
         - containerPort: 4200
         env:

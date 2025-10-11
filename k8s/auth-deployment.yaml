@@ -18,7 +18,7 @@ spec:
         command: ['sh', '-c', 'until pg_isready -h postgres -p 5432; do echo waiting for postgres; sleep 2; done;']
       containers:
       - name: auth
-        image: auth-service:0.1
+        image: auth-service:1.0
         ports:
         - containerPort: 4200
           name: http
