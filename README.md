@@ -1,8 +1,29 @@
-# K8s Social Media Microservices Application
+# Kubernetes Learning Project: Social Media Microservices
 
-A complete microservices application built with Node.js, React, PostgreSQL, and deployed on Kubernetes using Kind clusters.
+🎯 **A comprehensive, hands-on learning journey from Docker basics to production Kubernetes deployments**
 
-## Architecture
+This project provides a complete microservices application (Node.js, React, PostgreSQL) designed specifically for learning Kubernetes concepts progressively, from local development to production cloud deployments.
+
+## 🚀 Learning Path
+
+### 🎯 **Choose Your Learning Journey:**
+
+| Path | Description | Duration | Best For |
+|------|-------------|----------|----------|
+| **📚 [Structured Lessons](lessons/)** | 8 progressive lessons from Docker to production K8s | 2-3 weeks | Beginners to intermediate |
+| **📈 [Comprehensive Guide](K8S-LEARNING-GUIDE.md)** | Deep-dive technical reference with hands-on exercises | 1-2 weeks | Intermediate to advanced |
+| **☁️ [EC2 Deployment](EC2-KUBEADM-DEPLOYMENT.md)** | Self-managed cluster with kubeadm + Terraform | 1 day | Advanced users |
+| **🚀 [EKS Deployment](EKS-DEPLOYMENT.md)** | Managed cluster with AWS EKS + Terraform | 1 day | Production-focused |
+
+### 📝 **Learning Resources Overview:**
+
+- **[lessons/](lessons/)** - Step-by-step curriculum (recommended starting point)
+- **[K8S-LEARNING-GUIDE.md](K8S-LEARNING-GUIDE.md)** - Comprehensive technical guide
+- **[EC2-KUBEADM-DEPLOYMENT.md](EC2-KUBEADM-DEPLOYMENT.md)** - Self-managed Kubernetes on EC2
+- **[EKS-DEPLOYMENT.md](EKS-DEPLOYMENT.md)** - Managed Kubernetes with Amazon EKS
+- **[terraform/](terraform/)** - Infrastructure as Code for both deployment options
+
+## 🏢 Application Architecture
 
 The application consists of 4 microservices:
 
@@ -22,15 +43,36 @@ The application consists of 4 microservices:
 - ✅ Kubernetes deployment with ingress
 - ✅ Health checks and monitoring
 
-## Quick Start Options
+## 🚀 Getting Started
 
-### Option 1: Local Development (Recommended for development)
+### 🎆 **New to Kubernetes?** Start Here!
+
+```bash
+# Begin with the structured learning path
+cd lessons/01-prerequisites
+cat README.md
+```
+
+**Follow this progression:**
+1. **[Lesson 01-03](lessons/)** - Foundation (Docker, orchestration concepts)
+2. **[Lesson 04-06](lessons/)** - Kubernetes core concepts and advanced features
+3. **[Lesson 07-08](lessons/)** - Production deployments (EC2 or EKS)
+
+### 📚 **Already Know Kubernetes?** Jump to Advanced Topics!
+
+- **Technical Deep-Dive**: [K8S-LEARNING-GUIDE.md](K8S-LEARNING-GUIDE.md)
+- **Production EC2 Cluster**: [EC2-KUBEADM-DEPLOYMENT.md](EC2-KUBEADM-DEPLOYMENT.md)
+- **Production EKS Cluster**: [EKS-DEPLOYMENT.md](EKS-DEPLOYMENT.md)
+
+### ⚡ **Quick Demo Options**
+
+#### Option 1: Local Development
 ```bash
 ./dev-setup.sh
 # Access at http://localhost:80
 ```
 
-### Option 2: Kubernetes with Kind (Production-like)
+#### Option 2: Kubernetes with Kind
 ```bash
 ./deploy-complete.sh
 # Add '127.0.0.1 micro.local' to /etc/hosts
@@ -347,8 +389,46 @@ For production deployment with comprehensive monitoring and observability:
 
 ## 📚 Learning Resources
 
-### K8s Learning Guide
-Comprehensive guide using this project to learn Kubernetes concepts:
+### 🎯 **Structured Learning Path** (Recommended)
+**[lessons/](lessons/)** - Complete 8-lesson curriculum:
+- **Lessons 1-3**: Docker, Docker Compose, orchestration concepts
+- **Lessons 4-6**: Kubernetes fundamentals to advanced features
+- **Lessons 7-8**: Production deployments on AWS (EC2 + EKS)
+
+### 📈 **Technical Deep-Dive**
+**[K8S-LEARNING-GUIDE.md](K8S-LEARNING-GUIDE.md)** - Comprehensive technical guide:
+- Kubernetes architecture and components
+- Hands-on exercises with real applications
+- Production best practices and troubleshooting
+- Visual diagrams and progressive complexity
+
+### ☁️ **Production Deployments**
+**[EC2-KUBEADM-DEPLOYMENT.md](EC2-KUBEADM-DEPLOYMENT.md)** - Self-managed cluster:
+- Infrastructure as Code with Terraform
+- Manual cluster setup with kubeadm
+- AWS cloud provider integration
+- RBAC and security implementation
+
+**[EKS-DEPLOYMENT.md](EKS-DEPLOYMENT.md)** - Managed cluster:
+- Amazon EKS with Terraform
+- AWS-native integrations (ALB, EBS, ECR)
+- Enterprise security and monitoring
+- Production-ready best practices
+
+### 🛠️ **Infrastructure as Code**
+**[terraform/](terraform/)** - Production-ready configurations:
+- **[terraform/ec2-kubeadm/](terraform/ec2-kubeadm/)** - Self-managed cluster setup
+- **[terraform/eks/](terraform/eks/)** - EKS managed cluster setup
+
+## 🎯 **Learning Outcomes**
+
+After completing this project, you will:
+- ✅ Master containerization and orchestration concepts
+- ✅ Deploy and manage Kubernetes applications confidently
+- ✅ Implement production-ready security and monitoring
+- ✅ Use Infrastructure as Code for reproducible deployments
+- ✅ Understand both self-managed and managed Kubernetes options
+- ✅ Be prepared for CKA, CKAD, and AWS certificationsde using this project to learn Kubernetes concepts:
 ```bash
 # Follow the learning guide
 cat K8S-LEARNING-GUIDE.md
